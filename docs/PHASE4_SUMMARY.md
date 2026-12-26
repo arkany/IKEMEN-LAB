@@ -283,7 +283,7 @@ None identified. The implementation is complete and functional for Phase 4 requi
 
 ## Compatibility
 
-- macOS 11.0+ (AppKit requirements)
+- macOS 12.0+ (deployment target)
 - Swift 5.0+
 - IKEMEN GO (any version)
 

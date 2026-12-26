@@ -1,5 +1,7 @@
 # Legal Notes
 
+> **Historical:** This was written for an earlier plan to embed MAME and ship on the Mac App Store. IKEMEN Lab does neither, so the MAME, BIOS and App Store sections do not apply to it.
+
 Deep-dive on licensing, App Store policy, and liability considerations for the macOS MAME project.
 
 ---

@@ -1696,7 +1696,7 @@ class FirstRunView: NSView {
             // Try to detect version
             let version = detectVersion(at: url)
             if let versionLabel = successState.viewWithTag(101) as? NSTextField {
-                versionLabel.stringValue = version.isEmpty ? "Version detected" : "\(version) detected"
+                versionLabel.stringValue = version.isEmpty ? "IKEMEN GO detected" : "\(version) detected"
             }
             
             // Show success state and shrink container
@@ -1735,7 +1735,7 @@ class FirstRunView: NSView {
             }
         }
         
-        return "v0.99.x"
+        return ""
     }
     
     // MARK: - Content Detection

@@ -5,12 +5,6 @@ DerivedData/
 *.xcworkspace/xcuserdata/
 *.xcodeproj/project.xcworkspace/xcuserdata/
 
-# MAME Build artifacts
-mame/build/
-mame/*.o
-mame/*.a
-MAMECore.framework/
-
 # Xcode
 *.pbxuser
 !default.pbxuser
