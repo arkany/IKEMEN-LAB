@@ -6,7 +6,8 @@ final class InstallCoordinator {
     
     // MARK: - Properties
     
-    private let supportedArchiveExtensions = ["zip", "rar", "7z", "ace"]
+    /// Installs run one after another, so their questions don't pile up
+    private let queue = DispatchQueue(label: "com.ikemenlab.install", qos: .userInitiated)
     
     /// The window to present dialogs in.
     weak var window: NSWindow?
@@ -26,7 +27,7 @@ final class InstallCoordinator {
         let openPanel = NSOpenPanel()
         openPanel.title = "Install Content"
         openPanel.prompt = "Install"
-        openPanel.message = "Select ZIP archives or folders containing characters, stages, or screenpacks."
+        openPanel.message = "Select archives or folders containing characters, stages, screenpacks or lifebars."
         openPanel.allowsMultipleSelection = true
         openPanel.canChooseDirectories = true
         openPanel.canChooseFiles = true
@@ -50,218 +51,152 @@ final class InstallCoordinator {
         }
     }
     
-    // MARK: - Handle Dropped Files
+    // MARK: - Installing
     
-    /// Process dropped files — routes to archive, folder, or fullgame handlers.
+    /// Install dropped files and folders, whatever they hold
     func handleDroppedFiles(_ urls: [URL]) {
         for url in urls {
-            let ext = url.pathExtension.lowercased()
+            queue.async { [weak self] in
+                self?.install(url, metadata: nil)
+            }
+        }
+    }
+    
+    /// Install a file from the web and keep the details its page gave.
+    /// Returns once it's done, so the caller can remove the file. Call it off the main thread.
+    func installDownload(_ url: URL, metadata: InstallMetadata) {
+        queue.sync { install(url, metadata: metadata) }
+    }
+    
+    /// Runs on the install queue
+    private func install(_ url: URL, metadata: InstallMetadata?) {
+        guard let workingDir = IkemenBridge.shared.workingDirectory else {
+            onMain { $0.showFailure("No IKEMEN GO folder", detail: "Choose your IKEMEN GO folder in Settings first.") }
+            return
+        }
+        onMain { $0.onStatusUpdate?("Installing...", DesignColors.warning) }
+        
+        do {
+            let source = try ContentInstaller.shared.openSource(url)
+            defer { source.cleanUp() }
             
-            if supportedArchiveExtensions.contains(ext) {
-                installFromArchive(url)
-            } else if FileManager.default.fileExists(atPath: url.path) {
-                var isDirectory: ObjCBool = false
-                FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
-                
-                if isDirectory.boolValue {
-                    // Check if fullgame mode is enabled and this looks like a fullgame
-                    print("[InstallCoordinator] Dropped folder: \(url.path)")
-                    print("[InstallCoordinator] Fullgame mode enabled: \(AppSettings.shared.fullgameImportEnabled)")
-                    if AppSettings.shared.fullgameImportEnabled {
-                        let manifest = FullgameImporter.shared.scanFullgamePackage(at: url)
-                        print("[InstallCoordinator] Is fullgame: \(manifest.isFullgame)")
-                        if manifest.isFullgame {
-                            print("[InstallCoordinator] Starting fullgame install...")
-                            installFullgame(manifest: manifest)
-                            continue
-                        }
-                    }
-                    installFromFolder(url)
-                }
+            if AppSettings.shared.fullgameImportEnabled,
+               let manifest = FullgameImporter.shared.findFullgame(in: source.folder) {
+                try installFullgame(manifest, to: workingDir)
+            } else {
+                try installContent(in: source.folder, to: workingDir, metadata: metadata)
+            }
+        } catch {
+            onMain { $0.showFailure("Installation failed", detail: error.localizedDescription) }
+        }
+    }
+    
+    private func installContent(in folder: URL, to workingDir: URL, metadata: InstallMetadata?) throws {
+        let report: InstallReport
+        do {
+            report = try ContentInstaller.shared.installFound(in: folder, to: workingDir, overwrite: false)
+        } catch IkemenError.duplicateContent(let name) {
+            guard ask(or: false, { $0.promptToOverwrite(name: name, completion: $1) }) else {
+                onMain { $0.onStatusUpdate?("Cancelled", DesignColors.textTertiary) }
+                return
+            }
+            report = try ContentInstaller.shared.installFound(in: folder, to: workingDir, overwrite: true)
+        }
+        if let metadata = metadata { store(metadata, for: report) }
+        
+        onMain { coordinator in
+            coordinator.finish(status: report.title)
+            if let problems = report.problems {
+                ToastManager.shared.showInfo(title: "\(report.title), but check this", subtitle: problems, duration: 10)
+            } else {
+                ToastManager.shared.showSuccess(title: report.title, subtitle: "Added to your library.")
             }
         }
     }
     
-    // MARK: - Archive Installation
-    
-    private func installFromArchive(_ url: URL, overwrite: Bool = false) {
-        onStatusUpdate?("Installing...", DesignColors.warning)
-        
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            do {
-                let result = try IkemenBridge.shared.installContent(from: url, overwrite: overwrite)
-                DispatchQueue.main.async {
-                    self?.onStatusUpdate?(result, DesignColors.positive)
-                    
-                    let contentName = result.replacingOccurrences(of: "Installed ", with: "").replacingOccurrences(of: "!", with: "")
-                    ToastManager.shared.showSuccess(
-                        title: "Successfully installed!",
-                        subtitle: "\(contentName) has been added to your library."
-                    )
-                    
-                    self?.onContentChanged?()
-                }
-            } catch let error as IkemenError {
-                if case .duplicateContent(let name) = error {
-                    DispatchQueue.main.async {
-                        self?.promptToOverwrite(name: name) { shouldOverwrite in
-                            if shouldOverwrite {
-                                self?.installFromArchive(url, overwrite: true)
-                            } else {
-                                self?.onStatusUpdate?("Cancelled", DesignColors.textTertiary)
-                            }
-                        }
-                    }
-                    return
-                }
-                
-                DispatchQueue.main.async {
-                    self?.onStatusUpdate?("Failed", DesignColors.redAccent)
-                    ToastManager.shared.showError(title: "Installation failed", subtitle: error.localizedDescription)
-                }
-            } catch {
-                DispatchQueue.main.async {
-                    self?.onStatusUpdate?("Failed", DesignColors.redAccent)
-                    ToastManager.shared.showError(title: "Installation failed", subtitle: error.localizedDescription)
-                }
-            }
-        }
-    }
-    
-    // MARK: - Folder Installation
-    
-    private func installFromFolder(_ url: URL, overwrite: Bool = false) {
-        onStatusUpdate?("Installing...", DesignColors.warning)
-        
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            do {
-                let result = try IkemenBridge.shared.installContentFolder(from: url, overwrite: overwrite)
-                DispatchQueue.main.async {
-                    self?.onStatusUpdate?(result, DesignColors.positive)
-                    
-                    let contentName = result.replacingOccurrences(of: "Installed ", with: "").replacingOccurrences(of: "!", with: "")
-                    ToastManager.shared.showSuccess(
-                        title: "Successfully installed!",
-                        subtitle: "\(contentName) has been added to your library."
-                    )
-                    
-                    self?.onContentChanged?()
-                }
-            } catch let error as IkemenError {
-                if case .duplicateContent(let name) = error {
-                    DispatchQueue.main.async {
-                        self?.promptToOverwrite(name: name) { shouldOverwrite in
-                            if shouldOverwrite {
-                                self?.installFromFolder(url, overwrite: true)
-                            } else {
-                                self?.onStatusUpdate?("Cancelled", DesignColors.textTertiary)
-                            }
-                        }
-                    }
-                    return
-                }
-                
-                DispatchQueue.main.async {
-                    self?.onStatusUpdate?("Failed", DesignColors.redAccent)
-                    ToastManager.shared.showError(title: "Installation failed", subtitle: error.localizedDescription)
-                }
-            } catch {
-                DispatchQueue.main.async {
-                    self?.onStatusUpdate?("Failed", DesignColors.redAccent)
-                    ToastManager.shared.showError(title: "Installation failed", subtitle: error.localizedDescription)
-                }
-            }
+    /// Web details describe one character, so skip them for packs
+    private func store(_ metadata: InstallMetadata, for report: InstallReport) {
+        let characters = report.items.filter { $0.kind == .character }
+        guard characters.count == 1 else { return }
+        do {
+            try MetadataStore.shared.storeScrapedMetadata(ScrapedMetadata(
+                characterId: characters[0].entry,
+                name: metadata.name,
+                author: metadata.author,
+                version: metadata.version,
+                description: metadata.description,
+                tags: metadata.tags,
+                sourceUrl: metadata.sourceUrl,
+                scrapedAt: Date()
+            ))
+        } catch {
+            print("Failed to store web details: \(error)")
         }
     }
     
     // MARK: - Fullgame Installation
     
-    func installFullgame(manifest: FullgameManifest) {
-        guard let workingDir = IkemenBridge.shared.workingDirectory else {
-            ToastManager.shared.showError(title: "No IKEMEN GO folder", subtitle: "Please set up IKEMEN GO first.")
-            return
+    private func installFullgame(_ manifest: FullgameManifest, to workingDir: URL) throws {
+        let result = try FullgameImporter.shared.installFullgame(manifest: manifest, to: workingDir) { [weak self] name, type in
+            self?.ask(or: .skip) { $0.promptForDuplicateAction(name: name, type: type, completion: $1) } ?? .skip
         }
         
-        let totalItems = manifest.characters.count + manifest.stages.count + (manifest.screenpack != nil ? 1 : 0)
-        onStatusUpdate?("Installing fullgame (0/\(totalItems))...", DesignColors.warning)
-        
-        // Track duplicate handling choice
-        var duplicateAction: DuplicateAction = .ask
-        let duplicateLock = NSLock()
-        
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            do {
-                let result = try FullgameImporter.shared.installFullgame(
-                    manifest: manifest,
-                    to: workingDir
-                ) { [weak self] itemName, itemType in
-                    var action: DuplicateAction = .ask
-                    
-                    duplicateLock.lock()
-                    let currentAction = duplicateAction
-                    duplicateLock.unlock()
-                    
-                    if currentAction == .overwriteAll || currentAction == .skipAll {
-                        return currentAction
-                    }
-                    
-                    let semaphore = DispatchSemaphore(value: 0)
-                    
-                    DispatchQueue.main.async {
-                        self?.promptForDuplicateAction(name: itemName, type: itemType) { chosenAction in
-                            action = chosenAction
-                            
-                            if chosenAction == .overwriteAll || chosenAction == .skipAll {
-                                duplicateLock.lock()
-                                duplicateAction = chosenAction
-                                duplicateLock.unlock()
-                            }
-                            
-                            semaphore.signal()
-                        }
-                    }
-                    
-                    semaphore.wait()
-                    return action
+        onMain { coordinator in
+            coordinator.finish(status: result.totalInstalled > 0 ? "Installed!" : "Nothing new to install")
+            if result.totalInstalled > 0 {
+                let title = result.collectionCreated.map { "Created \"\($0.name)\"" } ?? "Fullgame imported!"
+                ToastManager.shared.showSuccess(title: title, subtitle: "Installed \(result.summary)")
+            }
+            if result.totalFailed > 0 {
+                var failedItems = result.charactersFailed.map { "\($0.name) (character)" }
+                failedItems += result.stagesFailed.map { "\($0.name) (stage)" }
+                if let screenpackError = result.screenpackFailed {
+                    failedItems.append("Screenpack: \(screenpackError)")
                 }
-                
-                DispatchQueue.main.async {
-                    self?.onStatusUpdate?("Installed!", DesignColors.positive)
-                    
-                    if result.totalInstalled > 0 {
-                        var title = "Fullgame imported!"
-                        if let collection = result.collectionCreated {
-                            title = "Created \"\(collection.name)\""
-                        }
-                        
-                        ToastManager.shared.showSuccess(title: title, subtitle: "Installed \(result.summary)")
-                    }
-                    
-                    if result.totalFailed > 0 {
-                        var failedItems: [String] = []
-                        failedItems.append(contentsOf: result.charactersFailed.map { "\($0.name) (character)" })
-                        failedItems.append(contentsOf: result.stagesFailed.map { "\($0.name) (stage)" })
-                        if let screenpackError = result.screenpackFailed {
-                            failedItems.append("Screenpack: \(screenpackError)")
-                        }
-                        
-                        ToastManager.shared.showError(
-                            title: "\(result.totalFailed) item(s) failed",
-                            subtitle: failedItems.prefix(3).joined(separator: ", ")
-                        )
-                    }
-                    
-                    self?.onContentChanged?()
-                    IkemenBridge.shared.loadContent()
-                    NotificationCenter.default.post(name: .contentChanged, object: nil)
-                }
-            } catch {
-                DispatchQueue.main.async {
-                    self?.onStatusUpdate?("Failed", DesignColors.redAccent)
-                    ToastManager.shared.showError(title: "Fullgame import failed", subtitle: error.localizedDescription)
-                }
+                ToastManager.shared.showError(
+                    title: "\(result.totalFailed) item(s) failed",
+                    subtitle: failedItems.prefix(3).joined(separator: ", ")
+                )
             }
         }
+    }
+    
+    // MARK: - Main Thread
+    
+    private func onMain(_ action: @escaping (InstallCoordinator) -> Void) {
+        DispatchQueue.main.async { [weak self] in
+            if let self = self { action(self) }
+        }
+    }
+    
+    /// Show a question from the install queue and wait for the answer
+    private func ask<Answer>(or fallback: Answer, _ prompt: @escaping (InstallCoordinator, @escaping (Answer) -> Void) -> Void) -> Answer {
+        var answer = fallback
+        let semaphore = DispatchSemaphore(value: 0)
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else {
+                semaphore.signal()
+                return
+            }
+            prompt(self) {
+                answer = $0
+                semaphore.signal()
+            }
+        }
+        semaphore.wait()
+        return answer
+    }
+    
+    private func finish(status: String) {
+        onStatusUpdate?(status, DesignColors.positive)
+        IkemenBridge.shared.loadContent { [weak self] in
+            self?.onContentChanged?()
+        }
+    }
+    
+    private func showFailure(_ title: String, detail: String) {
+        onStatusUpdate?("Failed", DesignColors.redAccent)
+        ToastManager.shared.showError(title: title, subtitle: detail)
     }
     
     // MARK: - Duplicate Prompts
@@ -303,7 +238,7 @@ final class InstallCoordinator {
         
         let alert = NSAlert()
         alert.messageText = "Duplicate Content"
-        alert.informativeText = "'\(name)' is already installed. Do you want to overwrite it?"
+        alert.informativeText = "'\(name)' is already installed. Do you want to overwrite it? The old version goes to the Trash."
         alert.addButton(withTitle: "Overwrite")
         alert.addButton(withTitle: "Cancel")
         alert.alertStyle = .warning

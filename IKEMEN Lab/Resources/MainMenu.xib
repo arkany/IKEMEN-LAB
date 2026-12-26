@@ -177,7 +177,7 @@
                                     <action selector="showStages:" target="-1" id="385"/>
                                 </connections>
                             </menuItem>
-                            <menuItem title="Show Screenpacks" keyEquivalent="4" id="386">
+                            <menuItem title="Show Add-ons" keyEquivalent="4" id="386">
                                 <connections>
                                     <action selector="showScreenpacks:" target="-1" id="387"/>
                                 </connections>

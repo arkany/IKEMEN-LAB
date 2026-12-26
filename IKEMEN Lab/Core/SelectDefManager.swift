@@ -221,6 +221,27 @@ public final class SelectDefManager {
         }
     }
     
+    /// Point a character's entries at another .def if the one they name is gone, keeping their options
+    func repairCharacterEntry(folder: String, entry newEntry: String, in workingDir: URL) {
+        let chars = workingDir.appendingPathComponent("chars")
+        for file in rosterFiles(in: workingDir) {
+            do {
+                try edit(file) { document in
+                    for entry in document.entries(in: SelectDefDocument.charactersSection)
+                    where entry.characterFolder.lowercased() == folder.lowercased() {
+                        let path = entry.path.lowercased().hasPrefix("chars/") ? String(entry.path.dropFirst(6)) : entry.path
+                        let def = path.lowercased().hasSuffix(".def") ? path : "\(path)/\(path).def"
+                        if !fileManager.fileExists(atPath: chars.appendingPathComponent(def).path) {
+                            document.setPath(newEntry, for: entry)
+                        }
+                    }
+                }
+            } catch {
+                Self.logger.warning("Failed to refresh roster entry for \(folder): \(error.localizedDescription)")
+            }
+        }
+    }
+    
     /// Add a stage to select.def
     /// - Parameter stageName: Path below stages/ without the extension (e.g. "Bifrost" or "Bifrost/Bifrost")
     public func addStageToSelectDef(_ stageName: String, in workingDir: URL) throws {

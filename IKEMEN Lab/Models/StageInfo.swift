@@ -118,39 +118,12 @@ public struct StageInfo: Identifiable, Hashable {
         
         // Get sprite file reference
         if let sprName = parsed?.spriteFile {
-            // Normalize path separators (Windows backslashes to forward slashes)
-            let normalizedPath = sprName.replacingOccurrences(of: "\\", with: "/")
-            
-            // Check if it's a root-relative path (e.g., "stages/Bifrost.sff")
-            // vs a file-relative path (e.g., "Bifrost.sff")
-            let targetURL: URL
-            if normalizedPath.contains("/") {
-                // Root-relative path - resolve from Ikemen GO working directory
-                let rootDir = defFile.deletingLastPathComponent().deletingLastPathComponent()
-                targetURL = rootDir.appendingPathComponent(normalizedPath)
-            } else {
-                // File-relative path - resolve from same directory as .def
-                targetURL = defFile.deletingLastPathComponent().appendingPathComponent(normalizedPath)
+            self.sffFile = DEFParser.resolve(sprName, from: defFile)
+            #if DEBUG
+            if sffFile == nil {
+                print("[StageInfo] WARNING: SFF not found: \(sprName) for \(defFile.lastPathComponent)")
             }
-            
-            // Check if file exists at the exact path
-            if FileManager.default.fileExists(atPath: targetURL.path) {
-                self.sffFile = targetURL
-            } else {
-                // Try case-insensitive lookup in the same directory
-                let directory = targetURL.deletingLastPathComponent()
-                let targetFilename = targetURL.lastPathComponent.lowercased()
-                
-                if let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil),
-                   let match = files.first(where: { $0.lastPathComponent.lowercased() == targetFilename }) {
-                    self.sffFile = match
-                } else {
-                    self.sffFile = nil
-                    #if DEBUG
-                    print("[StageInfo] WARNING: SFF not found (case-insensitive): \(targetURL.path)")
-                    #endif
-                }
-            }
+            #endif
         } else {
             self.sffFile = nil
             #if DEBUG

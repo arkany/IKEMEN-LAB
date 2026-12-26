@@ -80,11 +80,10 @@ class CollectionStore: ObservableObject {
     }
     
     /// Delete a collection (cannot delete default)
-    /// Also removes any fonts and sounds owned by this collection
+    /// Also moves fonts and sounds that only this collection uses to the Trash
     func delete(_ collection: Collection) {
         guard !collection.isDefault else { return }
         
-        // Delete associated fonts and sounds from the filesystem
         deleteAssociatedAssets(for: collection)
         
         collections.removeAll { $0.id == collection.id }
@@ -100,24 +99,18 @@ class CollectionStore: ObservableObject {
         }
     }
     
-    /// Delete fonts and sounds associated with a collection
+    /// Move a collection's fonts and sounds to the Trash, except those another collection uses
     private func deleteAssociatedAssets(for collection: Collection) {
         guard let workingDir = AppSettings.shared.ikemenGOPath else { return }
         
-        let fileManager = FileManager.default
-        let fontDir = workingDir.appendingPathComponent("font")
-        let soundDir = workingDir.appendingPathComponent("sound")
-        
-        // Delete fonts owned by this collection
-        for fontFile in collection.fonts {
-            let fontPath = fontDir.appendingPathComponent(fontFile)
-            try? fileManager.removeItem(at: fontPath)
-        }
-        
-        // Delete sounds owned by this collection
-        for soundFile in collection.sounds {
-            let soundPath = soundDir.appendingPathComponent(soundFile)
-            try? fileManager.removeItem(at: soundPath)
+        let others = collections.filter { $0.id != collection.id }
+        let fonts = Set(collection.fonts).subtracting(others.flatMap(\.fonts)).map { "font/\($0)" }
+        let sounds = Set(collection.sounds).subtracting(others.flatMap(\.sounds)).map { "sound/\($0)" }
+        for path in fonts + sounds {
+            let url = workingDir.appendingPathComponent(path)
+            if FileManager.default.fileExists(atPath: url.path) {
+                try? FileTrash.moveToTrash(url)
+            }
         }
     }
     
@@ -251,6 +244,8 @@ class CollectionStore: ObservableObject {
         
         let result = evaluator.evaluate(collection)
         
+        guard collection.characters.map(\.characterFolder) != result.characters || collection.stages != result.stages else { return }
+        
         var updated = collection
         updated.characters = result.characters.map { .character(folder: $0) }
         updated.stages = result.stages
@@ -265,24 +260,29 @@ class CollectionStore: ObservableObject {
     
     // MARK: - Sync with Library
     
-    /// Sync the default collection's characters with library
-    func syncDefaultCollectionCharacters(_ characters: [(folder: String, def: String?)]) {
+    /// Bring the default collection in step with the library
+    func syncDefaultCollection(characters: [(folder: String, def: String?)], stages: [String]) {
         guard var defaultCollection = collections.first(where: { $0.isDefault }) else { return }
         
-        defaultCollection.characters = characters.map { item in
-            RosterEntry.character(folder: item.folder, def: item.def)
-        }
+        let current = defaultCollection.characters.map { "\($0.characterFolder ?? "")/\($0.defFile ?? "")" }
+        guard current != characters.map({ "\($0.folder)/\($0.def ?? "")" }) || defaultCollection.stages != stages else { return }
         
+        defaultCollection.characters = characters.map { RosterEntry.character(folder: $0.folder, def: $0.def) }
+        defaultCollection.stages = stages
         update(defaultCollection)
     }
     
-    /// Sync the default collection's stages with library
-    func syncDefaultCollectionStages(_ stages: [String]) {
-        guard var defaultCollection = collections.first(where: { $0.isDefault }) else { return }
-        
-        defaultCollection.stages = stages
-        
-        update(defaultCollection)
+    /// Follow a character to its new folder name
+    func renameCharacter(from oldFolder: String, to newFolder: String) {
+        for var collection in collections {
+            var isChanged = false
+            for index in collection.characters.indices
+            where collection.characters[index].characterFolder?.lowercased() == oldFolder.lowercased() {
+                collection.characters[index].characterFolder = newFolder
+                isChanged = true
+            }
+            if isChanged { update(collection) }
+        }
     }
     
     // MARK: - Private

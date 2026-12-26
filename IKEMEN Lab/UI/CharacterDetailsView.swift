@@ -1548,7 +1548,7 @@ struct CMDParser {
     static func parseMoves(for character: CharacterInfo) -> [MoveCommand] {
         // Find CMD file
         guard let cmdFile = findCMDFile(for: character),
-              let content = try? String(contentsOf: cmdFile, encoding: .utf8) else {
+              let content = DEFParser.readFileContent(from: cmdFile) else {
             return []
         }
         

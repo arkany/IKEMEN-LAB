@@ -119,7 +119,7 @@ class DashboardView: NSView {
     }
     
     private func setupObservers() {
-        contentObserver = NotificationCenter.default.addObserver(forName: .contentChanged, object: nil, queue: .main) { [weak self] _ in
+        contentObserver = NotificationCenter.default.addObserver(forName: .libraryLoaded, object: nil, queue: .main) { [weak self] _ in
             self?.refresh()
         }
         
@@ -804,29 +804,26 @@ class DashboardView: NSView {
     // MARK: - Settings Persistence
     
     private func loadSettings() {
-        // Load from Ikemen config via IkemenConfigManager
-        guard let config = IkemenConfigManager.shared.loadConfig() else { return }
-        
-        if let vsync = config["Video"]?["VSync"] {
+        let config = IkemenConfigManager.shared
+        if let vsync = config.value(section: "Video", key: "VSync") {
             vsyncToggle?.state = vsync == "1" ? .on : .off
         }
-        if let fullscreen = config["Video"]?["Fullscreen"] {
+        if let fullscreen = config.value(section: "Video", key: "Fullscreen") {
             fullscreenToggle?.state = fullscreen == "1" ? .on : .off
         }
-        if let volume = config["Sound"]?["MasterVolume"], let intVal = Int(volume) {
+        if let volume = config.value(section: "Sound", key: "MasterVolume"), let intVal = Int(volume) {
             volumeSlider?.intValue = Int32(intVal)
             volumeLabel?.stringValue = "\(intVal)%"
         }
     }
     
     private func saveSettings() {
-        let vsyncValue = vsyncToggle?.state == .on ? "1" : "0"
-        let fullscreenValue = fullscreenToggle?.state == .on ? "1" : "0"
-        let volumeValue = "\(volumeSlider?.intValue ?? 100)"
-        
-        IkemenConfigManager.shared.saveValue(section: "Video", key: "VSync", value: vsyncValue)
-        IkemenConfigManager.shared.saveValue(section: "Video", key: "Fullscreen", value: fullscreenValue)
-        IkemenConfigManager.shared.saveValue(section: "Sound", key: "MasterVolume", value: volumeValue)
+        let config = IkemenConfigManager.shared
+        config.save([
+            "VSync": vsyncToggle?.state == .on ? "1" : "0",
+            "Fullscreen": fullscreenToggle?.state == .on ? "1" : "0",
+        ], section: "Video")
+        config.save(["MasterVolume": "\(volumeSlider?.intValue ?? 100)"], section: "Sound")
     }
     
     // MARK: - Tools Section

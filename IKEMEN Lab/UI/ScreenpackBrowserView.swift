@@ -196,9 +196,10 @@ class ScreenpackBrowserView: NSView {
     
     private func setupObservers() {
         IkemenBridge.shared.$screenpacks
+            .combineLatest(IkemenBridge.shared.$lifebars)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] screenpacks in
-                self?.updateScreenpacks(screenpacks)
+            .sink { [weak self] screenpacks, lifebars in
+                self?.updateScreenpacks(screenpacks + lifebars)
             }
             .store(in: &cancellables)
         
@@ -263,7 +264,7 @@ class ScreenpackBrowserView: NSView {
     // MARK: - Public Methods
     
     func refresh() {
-        updateScreenpacks(IkemenBridge.shared.screenpacks)
+        updateScreenpacks(IkemenBridge.shared.screenpacks + IkemenBridge.shared.lifebars)
     }
 
     deinit {
@@ -1118,13 +1119,10 @@ class ScreenpackListItem: NSCollectionViewItem {
         descriptionLabel.stringValue = screenpack.shortDescription
         
         // Action button
-        if isActive {
-            actionButton.title = "⚙︎"  // Settings gear
-            actionButton.toolTip = "Configure active screenpack"
-        } else {
-            actionButton.title = "Load"
-            actionButton.toolTip = "Set as active screenpack"
-        }
+        actionButton.isHidden = isActive
+        actionButton.toolTip = screenpack.lifebarsPath == nil
+            ? "Set as active screenpack"
+            : "Show these lifebars with the active screenpack"
         
         // Version (show "Local" for local files, or version if available)
         versionLabel.stringValue = "Local"

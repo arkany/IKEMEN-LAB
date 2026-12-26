@@ -118,11 +118,21 @@ final class FullgameImporter {
     static let shared = FullgameImporter()
     
     private let fileManager = FileManager.default
-    private let contentManager = ContentManager.shared
     
     private init() {}
     
     // MARK: - Scanning
+    
+    /// Find a complete game in a folder, or one level down next to a readme
+    func findFullgame(in folder: URL) -> FullgameManifest? {
+        let subfolders = (try? fileManager.contentsOfDirectory(
+            at: folder, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
+        for candidate in [folder] + subfolders {
+            let manifest = scanFullgamePackage(at: candidate)
+            if manifest.isFullgame { return manifest }
+        }
+        return nil
+    }
     
     /// Scan a folder to detect fullgame content
     func scanFullgamePackage(at url: URL) -> FullgameManifest {
@@ -166,42 +176,15 @@ final class FullgameImporter {
     }
     
     private func scanCharactersFolder(_ url: URL) -> [FullgameManifest.CharacterEntry] {
-        var entries: [FullgameManifest.CharacterEntry] = []
-        
-        guard let contents = try? fileManager.contentsOfDirectory(at: url, includingPropertiesForKeys: [.isDirectoryKey]) else {
-            return entries
-        }
-        
-        for item in contents {
-            var isDirectory: ObjCBool = false
-            guard fileManager.fileExists(atPath: item.path, isDirectory: &isDirectory),
-                  isDirectory.boolValue else {
-                continue
+        ContentInstaller.shared.findContent(in: url)
+            .filter { $0.kind == .character }
+            .map {
+                FullgameManifest.CharacterEntry(
+                    folderURL: $0.folder,
+                    folderName: $0.folder.lastPathComponent,
+                    defFile: DEFParser.mainCharacterDef(in: $0.folder)?.lastPathComponent
+                )
             }
-            
-            // Skip common non-character folders
-            let name = item.lastPathComponent.lowercased()
-            if name.hasPrefix(".") || name == "template" || name == "readme" {
-                continue
-            }
-            
-            // Look for .def file in the folder
-            let folderContents = (try? fileManager.contentsOfDirectory(at: item, includingPropertiesForKeys: nil)) ?? []
-            let defFile = folderContents.first { $0.pathExtension.lowercased() == "def" }
-            
-            // Validate it's a character (has .def with character markers)
-            if let def = defFile,
-               let content = try? String(contentsOf: def, encoding: .utf8).lowercased(),
-               content.contains("[files]") && (content.contains(".cmd") || content.contains(".cns") || content.contains(".air")) {
-                entries.append(FullgameManifest.CharacterEntry(
-                    folderURL: item,
-                    folderName: item.lastPathComponent,
-                    defFile: def.lastPathComponent
-                ))
-            }
-        }
-        
-        return entries
     }
     
     private func scanStagesFolder(_ url: URL) -> [FullgameManifest.StageEntry] {
@@ -211,43 +194,31 @@ final class FullgameImporter {
             return entries
         }
         
-        for item in contents {
+        for item in contents where !item.lastPathComponent.hasPrefix(".") {
             var isDirectory: ObjCBool = false
             fileManager.fileExists(atPath: item.path, isDirectory: &isDirectory)
             
             if isDirectory.boolValue {
                 // Stage in subfolder (standard structure)
                 let folderContents = (try? fileManager.contentsOfDirectory(at: item, includingPropertiesForKeys: nil)) ?? []
-                if let defFile = folderContents.first(where: { $0.pathExtension.lowercased() == "def" }) {
-                    if isValidStageFile(defFile) {
-                        entries.append(FullgameManifest.StageEntry(
-                            url: item,
-                            name: item.lastPathComponent,
-                            isLooseFile: false
-                        ))
-                    }
-                }
-            } else if item.pathExtension.lowercased() == "def" {
-                // Loose .def file (needs restructuring)
-                if isValidStageFile(item) {
-                    let name = item.deletingPathExtension().lastPathComponent
+                if folderContents.contains(where: { $0.pathExtension.lowercased() == "def" && DEFParser.isValidStageDefFile($0) }) {
                     entries.append(FullgameManifest.StageEntry(
                         url: item,
-                        name: name,
-                        isLooseFile: true
+                        name: item.lastPathComponent,
+                        isLooseFile: false
                     ))
                 }
+            } else if item.pathExtension.lowercased() == "def", DEFParser.isValidStageDefFile(item) {
+                // Loose .def file (needs restructuring)
+                entries.append(FullgameManifest.StageEntry(
+                    url: item,
+                    name: item.deletingPathExtension().lastPathComponent,
+                    isLooseFile: true
+                ))
             }
         }
         
         return entries
-    }
-    
-    private func isValidStageFile(_ url: URL) -> Bool {
-        guard let content = try? String(contentsOf: url, encoding: .utf8).lowercased() else {
-            return false
-        }
-        return content.contains("[stageinfo]") || content.contains("[bgdef]") || content.contains("[bg ")
     }
     
     private func scanDataFolder(_ url: URL) -> FullgameManifest.ScreenpackEntry? {
@@ -272,7 +243,9 @@ final class FullgameImporter {
         guard let contents = try? fileManager.contentsOfDirectory(at: url, includingPropertiesForKeys: nil) else {
             return []
         }
-        return contents.filter { $0.pathExtension.lowercased() == "fnt" }
+        // Newer fonts are a .def with an .sff or a TrueType file
+        let fontExtensions = ["fnt", "def", "sff", "ttf", "otf"]
+        return contents.filter { fontExtensions.contains($0.pathExtension.lowercased()) }
     }
     
     private func scanSoundsFolder(_ url: URL) -> [URL] {
@@ -302,21 +275,26 @@ final class FullgameImporter {
         dlog("[FullgameImporter] Starting installation to: \(workingDir.path)")
         dlog("[FullgameImporter] Found \(manifest.characters.count) characters, \(manifest.stages.count) stages")
         
+        /// Install one item, asking first if it would replace something.
+        /// Returns nil if the user skipped it.
+        func install(_ content: ContentInstaller.FoundContent, type: String) throws -> [InstalledItem]? {
+            if let duplicate = ContentInstaller.shared.duplicateName(of: content, in: workingDir) {
+                var action = currentAction
+                if action == .ask {
+                    action = duplicateHandler(duplicate, type)
+                    if action == .overwriteAll || action == .skipAll { currentAction = action }
+                }
+                guard action == .overwrite || action == .overwriteAll else { return nil }
+            }
+            return try ContentInstaller.shared.install(content, to: workingDir)
+        }
+        
         // 1. Install characters
         for character in manifest.characters {
-            dlog("[FullgameImporter] Installing character: \(character.folderName)")
             do {
-                let installed = try installCharacterWithDuplicateHandling(
-                    character: character,
-                    to: workingDir,
-                    currentAction: &currentAction,
-                    duplicateHandler: duplicateHandler
-                )
-                if let name = installed {
-                    dlog("[FullgameImporter] Character installed as: \(name)")
-                    result.charactersInstalled.append(name)
-                } else {
-                    dlog("[FullgameImporter] Character skipped")
+                let content = ContentInstaller.FoundContent(kind: .character, folder: character.folderURL, name: character.folderName)
+                for item in try install(content, type: "character") ?? [] {
+                    result.charactersInstalled.append(item.entry)
                 }
             } catch {
                 dlog("[FullgameImporter] Character failed: \(error.localizedDescription)")
@@ -324,29 +302,16 @@ final class FullgameImporter {
             }
         }
         
-        dlog("[FullgameImporter] Characters installed: \(result.charactersInstalled)")
-        
-        // Reset action for stages
-        if currentAction != .overwriteAll && currentAction != .skipAll {
-            currentAction = .ask
-        }
-        
         // 2. Install stages
         for stage in manifest.stages {
-            dlog("[FullgameImporter] Installing stage: \(stage.name), isLoose: \(stage.isLooseFile)")
             do {
-                let installed = try installStageWithDuplicateHandling(
-                    stage: stage,
-                    sourceURL: manifest.sourceURL,
-                    to: workingDir,
-                    currentAction: &currentAction,
-                    duplicateHandler: duplicateHandler
-                )
-                if let name = installed {
-                    dlog("[FullgameImporter] Stage installed as: \(name)")
-                    result.stagesInstalled.append(name)
-                } else {
-                    dlog("[FullgameImporter] Stage skipped")
+                let folder = stage.isLooseFile ? try collectLooseStage(stage, from: manifest.sourceURL) : stage.url
+                defer {
+                    if stage.isLooseFile { try? fileManager.removeItem(at: folder.deletingLastPathComponent()) }
+                }
+                let content = ContentInstaller.FoundContent(kind: .stage, folder: folder, name: stage.name)
+                for item in try install(content, type: "stage") ?? [] {
+                    result.stagesInstalled.append(item.entry)
                 }
             } catch {
                 dlog("[FullgameImporter] Stage failed: \(error.localizedDescription)")
@@ -354,22 +319,22 @@ final class FullgameImporter {
             }
         }
         
-        dlog("[FullgameImporter] Stages installed: \(result.stagesInstalled)")
-        
-        // 3. Install screenpack
+        // 3. Install screenpack, in a folder named after the collection
+        let screenpackFolder = CollectionNameResolver.sanitizeForFolder(manifest.suggestedCollectionName)
         if let screenpack = manifest.screenpack {
             do {
-                // Use folder name based on manifest name for consistency
-                let screenpackFolderName = CollectionNameResolver.sanitizeForFolder(manifest.suggestedCollectionName)
-                dlog("[FullgameImporter] Installing screenpack to: \(screenpackFolderName)")
-                let _ = try installScreenpack(from: screenpack.url, to: workingDir, folderName: screenpackFolderName)
-                result.screenpackInstalled = screenpack.displayName
-                dlog("[FullgameImporter] Screenpack installed")
+                let content = ContentInstaller.FoundContent(kind: .screenpack, folder: screenpack.url, name: screenpackFolder)
+                if try install(content, type: "screenpack") != nil {
+                    result.screenpackInstalled = screenpack.displayName
+                }
             } catch {
                 dlog("[FullgameImporter] Screenpack failed: \(error.localizedDescription)")
                 result.screenpackFailed = error.localizedDescription
             }
         }
+        // A skipped screenpack is already there, so the collection can still use it
+        let hasScreenpack = manifest.screenpack != nil
+            && fileManager.fileExists(atPath: workingDir.appendingPathComponent("data/\(screenpackFolder)/system.def").path)
         
         // 4. Install fonts
         result.fontsInstalled = installFonts(manifest.fonts, to: workingDir)
@@ -386,7 +351,7 @@ final class FullgameImporter {
             let collection = createCollectionFromResult(
                 result: result,
                 name: manifest.suggestedCollectionName,
-                screenpackPath: manifest.screenpack != nil ? "data/\(CollectionNameResolver.sanitizeForFolder(manifest.suggestedCollectionName))" : nil
+                screenpackPath: hasScreenpack ? "data/\(screenpackFolder)" : nil
             )
             result.collectionCreated = collection
             dlog("[FullgameImporter] Collection created: \(collection.name)")
@@ -395,181 +360,35 @@ final class FullgameImporter {
         return result
     }
     
-    private func installCharacterWithDuplicateHandling(
-        character: FullgameManifest.CharacterEntry,
-        to workingDir: URL,
-        currentAction: inout DuplicateAction,
-        duplicateHandler: (String, String) -> DuplicateAction
-    ) throws -> String? {
-        // Get the sanitized folder name that ContentManager will use
-        let sanitizedName = contentManager.sanitizeFolderName(character.folderName)
+    /// Gather a loose stage .def and the files it uses into a folder of its own.
+    /// Stages in a stages/ folder share it, so everything else there belongs to other stages.
+    private func collectLooseStage(_ stage: FullgameManifest.StageEntry, from sourceURL: URL) throws -> URL {
+        let stagesDir = stage.url.deletingLastPathComponent()
+        let folder = fileManager.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+            .appendingPathComponent(stage.name)
+        try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+        try fileManager.copyItem(at: stage.url, to: folder.appendingPathComponent(stage.url.lastPathComponent))
         
-        do {
-            let _ = try contentManager.installCharacter(from: character.folderURL, to: workingDir, overwrite: false)
-            return sanitizedName
-        } catch let error as IkemenError {
-            if case .duplicateContent(let name) = error {
-                // Handle duplicate
-                var action = currentAction
-                if action == .ask {
-                    action = duplicateHandler(name, "character")
-                    if action == .overwriteAll || action == .skipAll {
-                        currentAction = action
-                    }
-                }
-                
-                switch action {
-                case .overwrite, .overwriteAll:
-                    let _ = try contentManager.installCharacter(from: character.folderURL, to: workingDir, overwrite: true)
-                    return sanitizedName
-                case .skip, .skipAll:
-                    return nil
-                case .ask:
-                    return nil
-                }
-            }
-            throw error
-        }
-    }
-    
-    private func installStageWithDuplicateHandling(
-        stage: FullgameManifest.StageEntry,
-        sourceURL: URL,
-        to workingDir: URL,
-        currentAction: inout DuplicateAction,
-        duplicateHandler: (String, String) -> DuplicateAction
-    ) throws -> String? {
-        // Handle loose stage files by creating a proper folder structure
-        let stageURL: URL
-        if stage.isLooseFile {
-            stageURL = try restructureLooseStage(stage, from: sourceURL, to: workingDir)
-        } else {
-            stageURL = stage.url
-        }
-        
-        // Get the sanitized folder name that ContentManager will use
-        let sanitizedName = contentManager.sanitizeFolderName(stageURL.lastPathComponent)
-        
-        do {
-            let _ = try contentManager.installStage(from: stageURL, to: workingDir, overwrite: false)
-            return sanitizedName
-        } catch let error as IkemenError {
-            if case .duplicateContent(let name) = error {
-                var action = currentAction
-                if action == .ask {
-                    action = duplicateHandler(name, "stage")
-                    if action == .overwriteAll || action == .skipAll {
-                        currentAction = action
-                    }
-                }
-                
-                switch action {
-                case .overwrite, .overwriteAll:
-                    let _ = try contentManager.installStage(from: stageURL, to: workingDir, overwrite: true)
-                    return sanitizedName
-                case .skip, .skipAll:
-                    return nil
-                case .ask:
-                    return nil
-                }
-            }
-            throw error
-        }
-    }
-    
-    /// Restructure a loose stage file into a proper folder structure
-    private func restructureLooseStage(_ stage: FullgameManifest.StageEntry, from sourceURL: URL, to workingDir: URL) throws -> URL {
-        let stagesDir = sourceURL.appendingPathComponent("stages")
-        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let stageFolder = tempDir.appendingPathComponent(stage.name)
-        
-        dlog("[FullgameImporter] Restructuring loose stage: \(stage.name)")
-        dlog("[FullgameImporter] Source stages dir: \(stagesDir.path)")
-        
-        try fileManager.createDirectory(at: stageFolder, withIntermediateDirectories: true)
-        
-        // Copy the .def file
-        let defFile = stage.url
-        try fileManager.copyItem(at: defFile, to: stageFolder.appendingPathComponent(defFile.lastPathComponent))
-        dlog("[FullgameImporter] Copied .def file: \(defFile.lastPathComponent)")
-        
-        // Get all files in stages directory for case-insensitive matching
-        let allStageFiles = (try? fileManager.contentsOfDirectory(at: stagesDir, includingPropertiesForKeys: nil)) ?? []
-        
-        // Look for associated .sff files by parsing the .def
-        if let defContent = try? String(contentsOf: defFile, encoding: .utf8) {
-            let lines = defContent.components(separatedBy: .newlines)
-            for line in lines {
-                let trimmed = line.trimmingCharacters(in: .whitespaces)
-                // Only match "spr = filename.sff" not "spriteno = 0,0"
-                let lowered = trimmed.lowercased()
-                if lowered.hasPrefix("spr") && !lowered.hasPrefix("spriteno") {
-                    // Extract the filename
-                    if let equalIndex = trimmed.firstIndex(of: "=") {
-                        var filename = String(trimmed[trimmed.index(after: equalIndex)...])
-                            .trimmingCharacters(in: .whitespaces)
-                            .replacingOccurrences(of: "\"", with: "")
-                        
-                        // Remove any comments
-                        if let commentIndex = filename.firstIndex(of: ";") {
-                            filename = String(filename[..<commentIndex]).trimmingCharacters(in: .whitespaces)
-                        }
-                        
-                        // Skip if this doesn't look like a filename (no extension or contains comma)
-                        guard filename.lowercased().hasSuffix(".sff") || 
-                              (!filename.contains(",") && !filename.isEmpty) else {
-                            continue
-                        }
-                        
-                        dlog("[FullgameImporter] DEF references SFF: '\(filename)'")
-                        
-                        // Case-insensitive search for the file
-                        let filenameLower = filename.lowercased()
-                        if let matchingFile = allStageFiles.first(where: { $0.lastPathComponent.lowercased() == filenameLower }) {
-                            let destPath = stageFolder.appendingPathComponent(matchingFile.lastPathComponent)
-                            if !fileManager.fileExists(atPath: destPath.path) {
-                                try fileManager.copyItem(at: matchingFile, to: destPath)
-                                dlog("[FullgameImporter] Copied SFF: \(matchingFile.lastPathComponent)")
-                            }
-                        } else {
-                            dlog("[FullgameImporter] WARNING: SFF not found: \(filename)")
-                        }
-                    }
-                }
+        let def = DEFParser.parse(url: stage.url)
+        let references = [
+            def?.value(for: "spr", inSection: "bgdef") ?? def?.value(for: "spr"),
+            def?.value(for: "bgmusic", inSection: "music") ?? def?.value(for: "bgmusic"),
+            def?.value(for: "model", inSection: "bgdef")
+        ]
+        let stagesPath = stagesDir.resolvingSymlinksInPath().path + "/"
+        for reference in references.compactMap({ $0 }) where !reference.isEmpty {
+            guard let file = DEFParser.resolve(reference, from: stage.url) else { continue }
+            let path = file.resolvingSymlinksInPath().path
+            // Music in sound/ is installed with the package's other sounds
+            guard path.hasPrefix(stagesPath) else { continue }
+            let destination = folder.appendingPathComponent(String(path.dropFirst(stagesPath.count)))
+            try fileManager.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if !fileManager.fileExists(atPath: destination.path) {
+                try fileManager.copyItem(at: file, to: destination)
             }
         }
-        
-        // Also copy any .sff with matching base name (fallback)
-        let baseName = stage.name.lowercased()
-        for file in allStageFiles {
-            let fileName = file.deletingPathExtension().lastPathComponent.lowercased()
-            if file.pathExtension.lowercased() == "sff" && (fileName == baseName || fileName.contains(baseName)) {
-                let destPath = stageFolder.appendingPathComponent(file.lastPathComponent)
-                if !fileManager.fileExists(atPath: destPath.path) {
-                    try? fileManager.copyItem(at: file, to: destPath)
-                    dlog("[FullgameImporter] Copied matching SFF: \(file.lastPathComponent)")
-                }
-            }
-        }
-        
-        return stageFolder
-    }
-    
-    private func installScreenpack(from dataURL: URL, to workingDir: URL, folderName: String) throws -> String {
-        let destDir = workingDir.appendingPathComponent("data").appendingPathComponent(folderName)
-        
-        // Remove existing if present
-        if fileManager.fileExists(atPath: destDir.path) {
-            try fileManager.removeItem(at: destDir)
-        }
-        
-        // Copy the data folder contents
-        try fileManager.copyItem(at: dataURL, to: destDir)
-        
-        // Redirect to global select.def (IKEMEN Lab manages the roster)
-        contentManager.redirectScreenpackToGlobalSelectDef(screenpackPath: destDir)
-        
-        return folderName
+        return folder
     }
     
     private func installFonts(_ fonts: [URL], to workingDir: URL) -> [String] {

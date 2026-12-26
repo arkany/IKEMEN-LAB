@@ -6,23 +6,9 @@ import Foundation
 /// Handles INI-style key=value parsing with section tracking
 public struct DEFParser {
     
-    /// Common encodings used in MUGEN/Ikemen content from various regions
-    private static let fallbackEncodings: [String.Encoding] = [
-        .utf8,
-        .windowsCP1252,      // Western European (common for English MUGEN content)
-        .shiftJIS,           // Japanese (common for Japanese MUGEN content)
-        .isoLatin1,          // ISO Latin 1
-        .ascii               // Last resort
-    ]
-    
-    /// Read file content with fallback encodings for international MUGEN content
+    /// Read file content, working out the encoding for international MUGEN content
     public static func readFileContent(from url: URL) -> String? {
-        for encoding in fallbackEncodings {
-            if let content = try? String(contentsOf: url, encoding: encoding) {
-                return content
-            }
-        }
-        return nil
+        GameText.read(url)
     }
     
     /// Parsed result from a DEF file
@@ -190,6 +176,11 @@ public struct DEFParser {
             return false
         }
         
+        // Exclude lifebars - their [Files] list .air effects
+        if isLifebarContent(lowercased) {
+            return false
+        }
+        
         // Exclude font files - they have [Fnt] or [FNT v2] sections
         if lowercased.contains("[fnt]") || lowercased.contains("[fnt v2]") {
             return false
@@ -211,6 +202,78 @@ public struct DEFParser {
         }
         
         return false
+    }
+    
+    /// Check if a .def file defines lifebars (a fight.def, whatever its name)
+    static func isLifebarDefFile(_ url: URL) -> Bool {
+        guard let content = readFileContent(from: url) else { return false }
+        return isLifebarContent(content.lowercased())
+    }
+    
+    private static func isLifebarContent(_ lowercased: String) -> Bool {
+        lowercased.contains("[lifebar]") || lowercased.contains("[simul lifebar]")
+    }
+    
+    /// Check if a .def file is a screenpack's system.def
+    static func isScreenpackDefFile(_ url: URL) -> Bool {
+        guard url.lastPathComponent.lowercased() == "system.def",
+              let content = readFileContent(from: url)?.lowercased() else { return false }
+        return ["[title info]", "[select info]", "[vs screen]", "[option info]"].contains(where: content.contains)
+            || (content.contains("[files]") && ["select", "fight", "title"].contains(where: content.contains))
+    }
+    
+    /// The .def that defines the character in a folder, skipping intros, endings and fonts.
+    /// Prefers the one named like the folder, then the shortest name, since variants add to it.
+    static func mainCharacterDef(in folder: URL) -> URL? {
+        let contents = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        let defs = contents
+            .filter { $0.pathExtension.lowercased() == "def" && !$0.lastPathComponent.hasPrefix(".") }
+            .sorted { ($0.lastPathComponent.count, $0.lastPathComponent) < ($1.lastPathComponent.count, $1.lastPathComponent) }
+        let folderName = folder.lastPathComponent.lowercased()
+        let named = defs.filter { $0.deletingPathExtension().lastPathComponent.lowercased() == folderName }
+        return (named + defs).first { isValidCharacterDefFile($0) }
+    }
+    
+    /// Find a file that a .def refers to. The game looks next to the .def, then in the
+    /// game folder and in stages/, data/, sound/ and font/ below it. Case doesn't matter.
+    static func resolve(_ reference: String, from defFile: URL) -> URL? {
+        let parts = reference.replacingOccurrences(of: "\\", with: "/")
+            .replacingOccurrences(of: "\"", with: "")
+            .split(separator: "/").map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { $0 != "." && !$0.isEmpty }
+        guard !parts.isEmpty else { return nil }
+        
+        var folder = defFile.deletingLastPathComponent()
+        if let match = find(parts, in: folder) { return match }
+        for _ in 0..<3 where folder.pathComponents.count > 2 {
+            folder.deleteLastPathComponent()
+            for base in ["", "stages", "data", "sound", "font"] {
+                if let match = find(parts, in: base.isEmpty ? folder : folder.appendingPathComponent(base)) { return match }
+            }
+        }
+        return nil
+    }
+    
+    private static func find(_ parts: [String], in folder: URL) -> URL? {
+        let fileManager = FileManager.default
+        var current = folder
+        for part in parts {
+            if part == ".." {
+                current.deleteLastPathComponent()
+                continue
+            }
+            let exact = current.appendingPathComponent(part)
+            if fileManager.fileExists(atPath: exact.path) {
+                current = exact
+            } else if let match = (try? fileManager.contentsOfDirectory(atPath: current.path))?
+                .first(where: { $0.lowercased() == part.lowercased() }) {
+                current = current.appendingPathComponent(match)
+            } else {
+                return nil
+            }
+        }
+        var isDirectory: ObjCBool = false
+        return fileManager.fileExists(atPath: current.path, isDirectory: &isDirectory) && !isDirectory.boolValue ? current : nil
     }
     
     /// Check if a .def file is actually a stage definition (not a character, storyboard, font, etc.)

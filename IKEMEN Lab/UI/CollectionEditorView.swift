@@ -681,7 +681,7 @@ class CollectionEditorView: NSView {
         lifebarsView.addSubview(lifebarsLabel)
         
         // Description label
-        lifebarsDescLabel = NSTextField(labelWithString: "Standard 2-Player")
+        lifebarsDescLabel = NSTextField(labelWithString: "Included with the screenpack")
         lifebarsDescLabel.translatesAutoresizingMaskIntoConstraints = false
         lifebarsDescLabel.font = DesignFonts.caption(size: 12)
         lifebarsDescLabel.textColor = DesignColors.textTertiary
@@ -857,23 +857,27 @@ class CollectionEditorView: NSView {
         stagesCountLabel.stringValue = "(\(displayStages.count))"
         
         // Screenpack
-        if let screenpackPath = collection.screenpackPath {
-            let name = URL(fileURLWithPath: screenpackPath).lastPathComponent
-            screenpackLabel.stringValue = name
-            screenpackDescLabel.stringValue = "Custom configuration"
+        let bridge = IkemenBridge.shared
+        if let path = collection.screenpackPath, !path.isEmpty {
+            let screenpack = bridge.screenpacks.first { $0.collectionPath == path }
+            screenpackLabel.stringValue = screenpack?.name ?? URL(fileURLWithPath: path).lastPathComponent
+            screenpackDescLabel.stringValue = screenpack?.resolutionString ?? "Not found in your game folder"
+        } else if collection.isDefault {
+            screenpackLabel.stringValue = bridge.screenpacks.first { $0.isActive }?.name ?? "Default"
+            screenpackDescLabel.stringValue = "The one the game uses now"
         } else {
             screenpackLabel.stringValue = "Default"
-            screenpackDescLabel.stringValue = "Default configuration"
+            screenpackDescLabel.stringValue = "Same as the main roster"
         }
         
         // Lifebars
-        if let lifebarsPath = collection.lifebarsPath {
-            let name = URL(fileURLWithPath: lifebarsPath).lastPathComponent
-            lifebarsLabel.stringValue = name
-            lifebarsDescLabel.stringValue = "Custom lifebars"
+        if let path = collection.lifebarsPath, !path.isEmpty {
+            let lifebars = bridge.lifebars.first { $0.collectionPath == path }
+            lifebarsLabel.stringValue = lifebars?.name ?? path
+            lifebarsDescLabel.stringValue = lifebars == nil ? "Not found in your game folder" : path
         } else {
             lifebarsLabel.stringValue = "Default"
-            lifebarsDescLabel.stringValue = "Standard 2-Player"
+            lifebarsDescLabel.stringValue = "Included with the screenpack"
         }
         
         // For smart collections, hide the add buttons since content is dynamic

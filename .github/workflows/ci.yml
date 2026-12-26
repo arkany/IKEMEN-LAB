@@ -33,19 +33,21 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-deriveddata-
 
-      # Build-only: the IKEMEN Lab Tests target is app-hosted (TEST_HOST set),
-      # and `xcodebuild test` can't reliably launch the host app on GitHub's
-      # macOS runners ("Test runner never began executing tests after launching",
-      # exit 65). Tests can run locally in Xcode in the meantime; once the test
-      # target is restructured as a logic-only bundle (no TEST_HOST), this can
-      # switch back to `xcodebuild test`.
-      #
-      # `build-for-testing` rather than `build`: the scheme's BuildAction
-      # contains only the app target, so a plain `build` never compiled the
-      # test bundle — a test file could be syntactically broken, or reference
-      # an API that doesn't exist, and CI would stay green. `build-for-testing`
-      # compiles the test target too without trying to launch anything, which
-      # is what the comment above always claimed was happening.
+      # The Xcode test target runs inside the app, which GitHub's runners can't
+      # launch reliably. The same tests run without it through Package.swift.
+      - name: Cache test build
+        uses: actions/cache@v6
+        with:
+          path: .build
+          key: ${{ runner.os }}-swiftpm-${{ hashFiles('**/*.swift') }}
+          restore-keys: |
+            ${{ runner.os }}-swiftpm-
+
+      - name: Test
+        run: swift test
+
+      # `build-for-testing` rather than `build`, because the scheme's BuildAction
+      # contains only the app target and a plain `build` skips the test target.
       - name: Build
         run: |
           set -o pipefail

@@ -63,11 +63,17 @@
 		10EEA1582F26FD4F00830402 /* SmartCollectionEvaluator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10EEA1572F26FD4F00830402 /* SmartCollectionEvaluator.swift */; };
 		14910F53F998502C2CCD05B8 /* IkemenConfigManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95A75C92E232178FEC5DE90B /* IkemenConfigManager.swift */; };
 		5E1ECDEF0000000000000001 /* SelectDefDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E1ECDEF0000000000000002 /* SelectDefDocument.swift */; };
+		041B9B04FD16ADCBBE623904 /* IkemenError.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21AB9E79212648C44CDB481E /* IkemenError.swift */; };
+		930D6ACCFC5D22A4E5DA2416 /* LibrarySync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F1A75A0EB5FC3B13659E620 /* LibrarySync.swift */; };
+		97B4669FC133304F0BB4D608 /* Lifebars.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34C71ACE6C9ABA085735B769 /* Lifebars.swift */; };
+		0B1DF82BF90B09819EEC878A /* ArchiveExtractor.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE4F6B9A0C76D5DD97B8FA32 /* ArchiveExtractor.swift */; };
+		B3CCDC8F9F5B372C66DB7149 /* FileTrash.swift in Sources */ = {isa = PBXBuildFile; fileRef = 185E0340C490E049331B4936 /* FileTrash.swift */; };
+		39A4AC88DAEFEF584A1E0A5B /* GameConfigFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEFCAF4B1866AA0685CFD3A5 /* GameConfigFile.swift */; };
+		6AD5B942276C4F9B868BC0B6 /* GameText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3872C150458ED0630AC6DAA7 /* GameText.swift */; };
 		0C4FA267B4EC875BA37D70B6 /* RosterSwitcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 536D007E61215DAF49B5BF49 /* RosterSwitcher.swift */; };
 		D664B0E15B4DFE830CBA62EF /* WebInstallRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BA38F6F35EC44A0EA2D0505 /* WebInstallRequest.swift */; };
 		37A35B341C15EADE42E4C2B1 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F8E695A0150F04546E3CDC1 /* SettingsView.swift */; };
 		62F4F4F7F11281A24BCAA9DA /* NSView+Extensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65E03B88FD951DECC8B17707 /* NSView+Extensions.swift */; };
-		63B96DF95DBF576E6223B4DE /* DropZoneView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E57C9D52081EC1D99084ECAC /* DropZoneView.swift */; };
 		75AD56D072FA4E554BD082C4 /* DashboardTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD4176DB70774A877C2E58D8 /* DashboardTheme.swift */; };
 		7AE2F3930DD5FD4E0AC6F11A /* ContentInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD392812FFE90EA3F39540C4 /* ContentInstaller.swift */; };
 		8AAE522EB50CF047E76A9FDD /* TagInputView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21ED2C89E1980D4067655FBD /* TagInputView.swift */; };
@@ -189,12 +195,18 @@
 		9445A109AE6E8AD8298B48CD /* ClickBlockingView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ClickBlockingView.swift; sourceTree = "<group>"; };
 		95A75C92E232178FEC5DE90B /* IkemenConfigManager.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = IkemenConfigManager.swift; sourceTree = "<group>"; };
 		5E1ECDEF0000000000000002 /* SelectDefDocument.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SelectDefDocument.swift; sourceTree = "<group>"; };
+		21AB9E79212648C44CDB481E /* IkemenError.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = IkemenError.swift; sourceTree = "<group>"; };
+		0F1A75A0EB5FC3B13659E620 /* LibrarySync.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LibrarySync.swift; sourceTree = "<group>"; };
+		34C71ACE6C9ABA085735B769 /* Lifebars.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Lifebars.swift; sourceTree = "<group>"; };
+		AE4F6B9A0C76D5DD97B8FA32 /* ArchiveExtractor.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ArchiveExtractor.swift; sourceTree = "<group>"; };
+		185E0340C490E049331B4936 /* FileTrash.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FileTrash.swift; sourceTree = "<group>"; };
+		FEFCAF4B1866AA0685CFD3A5 /* GameConfigFile.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GameConfigFile.swift; sourceTree = "<group>"; };
+		3872C150458ED0630AC6DAA7 /* GameText.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GameText.swift; sourceTree = "<group>"; };
 		536D007E61215DAF49B5BF49 /* RosterSwitcher.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RosterSwitcher.swift; sourceTree = "<group>"; };
 		8BA38F6F35EC44A0EA2D0505 /* WebInstallRequest.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WebInstallRequest.swift; sourceTree = "<group>"; };
 		AD392812FFE90EA3F39540C4 /* ContentInstaller.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ContentInstaller.swift; sourceTree = "<group>"; };
 		ADBD0947AC018EE874785583 /* StageCreationController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StageCreationController.swift; sourceTree = "<group>"; };
 		BD4176DB70774A877C2E58D8 /* DashboardTheme.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DashboardTheme.swift; sourceTree = "<group>"; };
-		E57C9D52081EC1D99084ECAC /* DropZoneView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DropZoneView.swift; sourceTree = "<group>"; };
 		EF5167A9A063D408D0181896 /* DashboardDropZone.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DashboardDropZone.swift; sourceTree = "<group>"; };
 		F89D2A6BCC5E78DE80B65F73 /* RuleRowView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RuleRowView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -354,6 +366,13 @@
 				6672FA5211E3F03652E582A6 /* SelectDefManager.swift */,
 				95A75C92E232178FEC5DE90B /* IkemenConfigManager.swift */,
 				5E1ECDEF0000000000000002 /* SelectDefDocument.swift */,
+				21AB9E79212648C44CDB481E /* IkemenError.swift */,
+				0F1A75A0EB5FC3B13659E620 /* LibrarySync.swift */,
+				34C71ACE6C9ABA085735B769 /* Lifebars.swift */,
+				AE4F6B9A0C76D5DD97B8FA32 /* ArchiveExtractor.swift */,
+				185E0340C490E049331B4936 /* FileTrash.swift */,
+				FEFCAF4B1866AA0685CFD3A5 /* GameConfigFile.swift */,
+				3872C150458ED0630AC6DAA7 /* GameText.swift */,
 				536D007E61215DAF49B5BF49 /* RosterSwitcher.swift */,
 				8BA38F6F35EC44A0EA2D0505 /* WebInstallRequest.swift */,
 				9037840D838D16B23F95A4B7 /* VRAMMonitor.swift */,
@@ -399,7 +418,6 @@
 				F89D2A6BCC5E78DE80B65F73 /* RuleRowView.swift */,
 				21ED2C89E1980D4067655FBD /* TagInputView.swift */,
 				0898E11C6525B3CCE0EEDC7E /* NavButton.swift */,
-				E57C9D52081EC1D99084ECAC /* DropZoneView.swift */,
 				9445A109AE6E8AD8298B48CD /* ClickBlockingView.swift */,
 				1F8E695A0150F04546E3CDC1 /* SettingsView.swift */,
 				BD4176DB70774A877C2E58D8 /* DashboardTheme.swift */,
@@ -641,13 +659,19 @@
 				B385157FAC0DF745B08CCCB1 /* SelectDefManager.swift in Sources */,
 				14910F53F998502C2CCD05B8 /* IkemenConfigManager.swift in Sources */,
 				5E1ECDEF0000000000000001 /* SelectDefDocument.swift in Sources */,
+				041B9B04FD16ADCBBE623904 /* IkemenError.swift in Sources */,
+				930D6ACCFC5D22A4E5DA2416 /* LibrarySync.swift in Sources */,
+				97B4669FC133304F0BB4D608 /* Lifebars.swift in Sources */,
+				0B1DF82BF90B09819EEC878A /* ArchiveExtractor.swift in Sources */,
+				B3CCDC8F9F5B372C66DB7149 /* FileTrash.swift in Sources */,
+				39A4AC88DAEFEF584A1E0A5B /* GameConfigFile.swift in Sources */,
+				6AD5B942276C4F9B868BC0B6 /* GameText.swift in Sources */,
 				0C4FA267B4EC875BA37D70B6 /* RosterSwitcher.swift in Sources */,
 				D664B0E15B4DFE830CBA62EF /* WebInstallRequest.swift in Sources */,
 				0F96BC7A3362796A46454EFF /* VRAMMonitor.swift in Sources */,
 				BDADD9E8320431A34CD085F4 /* InstallCoordinator.swift in Sources */,
 				A031EB750D8A6699D8A59697 /* StageCreationController.swift in Sources */,
 				D07F4265E20423EB3560C06A /* NavButton.swift in Sources */,
-				63B96DF95DBF576E6223B4DE /* DropZoneView.swift in Sources */,
 				07CC196C8A49BAB858A095A3 /* ClickBlockingView.swift in Sources */,
 				37A35B341C15EADE42E4C2B1 /* SettingsView.swift in Sources */,
 				62F4F4F7F11281A24BCAA9DA /* NSView+Extensions.swift in Sources */,

@@ -25,6 +25,9 @@ class SettingsView: NSView {
     /// Reference to the main area view, used to look up volume slider labels.
     weak var parentView: NSView?
     
+    /// Called with a folder the person picked, once it's known to hold IKEMEN GO
+    var onGameFolderChosen: ((URL) -> Void)?
+    
     // MARK: - Initialization
     
     override init(frame frameRect: NSRect) {
@@ -67,6 +70,18 @@ class SettingsView: NSView {
         titleLabel.textColor = DesignColors.textPrimary
         stackView.addArrangedSubview(titleLabel)
         
+        // Game Folder Section
+        let folder = IkemenBridge.shared.workingDirectory
+        let folderSection = createSettingsSection(title: "Game Folder", settings: [
+            createButtonSetting(
+                label: "IKEMEN GO",
+                buttonTitle: folder == nil ? "Choose…" : "Change…",
+                description: folder?.path ?? "Not set",
+                action: #selector(chooseGameFolder(_:))
+            ),
+        ])
+        stackView.addArrangedSubview(folderSection)
+        
         // Video Settings Section
         let videoSection = createSettingsSection(title: "Video", settings: [
             createResolutionSetting(),
@@ -108,6 +123,12 @@ class SettingsView: NSView {
         
         // Maintenance Section
         let maintenanceSection = createSettingsSection(title: "Maintenance", settings: [
+            createButtonSetting(
+                label: "Roster Backups",
+                buttonTitle: "Restore…",
+                description: "Puts an earlier character and stage list back. The current one is backed up first.",
+                action: #selector(restoreRoster(_:))
+            ),
             createButtonSetting(
                 label: "Image Cache",
                 buttonTitle: "Clear Cache",
@@ -178,9 +199,9 @@ class SettingsView: NSView {
         popup.action = #selector(resolutionChanged(_:))
         
         // Load current value
-        if let config = IkemenConfigManager.shared.loadConfig(),
-           let width = config["Video"]?["GameWidth"],
-           let height = config["Video"]?["GameHeight"] {
+        let config = IkemenConfigManager.shared
+        if let width = config.value(section: "Video", key: "GameWidth"),
+           let height = config.value(section: "Video", key: "GameHeight") {
             let resString = "\(width)×\(height)"
             for (index, title) in popup.itemTitles.enumerated() {
                 if title.hasPrefix(resString) {
@@ -212,8 +233,7 @@ class SettingsView: NSView {
         toggle.identifier = NSUserInterfaceItemIdentifier("\(section).\(key)")
         
         // Load current value
-        if let config = IkemenConfigManager.shared.loadConfig(),
-           let value = config[section]?[key] {
+        if let value = IkemenConfigManager.shared.value(section: section, key: key) {
             toggle.state = value == "1" ? .on : .off
         }
         
@@ -243,8 +263,7 @@ class SettingsView: NSView {
         slider.identifier = NSUserInterfaceItemIdentifier("Sound.\(key)")
         
         // Load current value
-        if let config = IkemenConfigManager.shared.loadConfig(),
-           let value = config["Sound"]?[key],
+        if let value = IkemenConfigManager.shared.value(section: "Sound", key: key),
            let intValue = Int(value) {
             slider.intValue = Int32(intValue)
         }
@@ -332,11 +351,80 @@ class SettingsView: NSView {
     
     // MARK: - Actions
     
+    @objc private func chooseGameFolder(_ sender: NSButton) {
+        let panel = NSOpenPanel()
+        panel.message = "Choose the folder that contains IKEMEN GO."
+        panel.prompt = "Use Folder"
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.directoryURL = IkemenBridge.shared.workingDirectory
+        guard panel.runModal() == .OK, let folder = panel.url else { return }
+        
+        guard AppSettings.isIkemenGOFolder(folder) else {
+            showAlert("IKEMEN GO isn't in that folder", detail: "Choose the folder with the game itself and its chars and data folders.")
+            return
+        }
+        onGameFolderChosen?(folder)
+    }
+    
+    @objc private func restoreRoster(_ sender: NSButton) {
+        guard let folder = IkemenBridge.shared.workingDirectory else {
+            showAlert("No game folder", detail: "Choose your IKEMEN GO folder first.")
+            return
+        }
+        let backups = RosterSwitcher.backups(in: folder)
+        guard !backups.isEmpty else {
+            showAlert("No backups yet", detail: "The app makes one each time it changes your roster.")
+            return
+        }
+        
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        formatter.doesRelativeDateFormatting = true
+        
+        // Menu items instead of titles, because a popup drops titles it already has
+        let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 380, height: 26))
+        for backup in backups {
+            let characters = backup.characterCount == 1 ? "1 character" : "\(backup.characterCount) characters"
+            let title = [formatter.string(from: backup.date), characters, backup.collectionName].compactMap { $0 }.joined(separator: " · ")
+            popup.menu?.addItem(NSMenuItem(title: title, action: nil, keyEquivalent: ""))
+        }
+        
+        let alert = NSAlert()
+        alert.messageText = "Restore a roster backup"
+        alert.informativeText = "It becomes your main roster. Your current roster is backed up first."
+        alert.accessoryView = popup
+        alert.addButton(withTitle: "Restore")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn, backups.indices.contains(popup.indexOfSelectedItem) else { return }
+        
+        do {
+            try RosterSwitcher.restore(backups[popup.indexOfSelectedItem], in: folder)
+        } catch {
+            showAlert("Couldn't restore the roster", detail: error.localizedDescription)
+            return
+        }
+        
+        // The main roster is back, so its screenpack and lifebars are too
+        CollectionStore.shared.markMainRosterActive()
+        if let main = CollectionStore.shared.activeCollection {
+            IkemenBridge.shared.applyLook(of: main)
+        }
+        ToastManager.shared.showSuccess(title: "Roster restored")
+    }
+    
+    private func showAlert(_ message: String, detail: String) {
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.informativeText = detail
+        alert.runModal()
+    }
+    
     @objc private func resolutionChanged(_ sender: NSPopUpButton) {
         let resolutions = [(640, 480), (1280, 720), (1920, 1080), (2560, 1440)]
         let selected = resolutions[sender.indexOfSelectedItem]
-        IkemenConfigManager.shared.saveValue(section: "Video", key: "GameWidth", value: "\(selected.0)")
-        IkemenConfigManager.shared.saveValue(section: "Video", key: "GameHeight", value: "\(selected.1)")
+        IkemenConfigManager.shared.save(["GameWidth": "\(selected.0)", "GameHeight": "\(selected.1)"], section: "Video")
     }
     
     @objc private func toggleSettingChanged(_ sender: NSSwitch) {
@@ -345,7 +433,7 @@ class SettingsView: NSView {
         guard parts.count == 2 else { return }
         let section = String(parts[0])
         let key = String(parts[1])
-        IkemenConfigManager.shared.saveValue(section: section, key: key, value: sender.state == .on ? "1" : "0")
+        IkemenConfigManager.shared.save([key: sender.state == .on ? "1" : "0"], section: section)
     }
     
     @objc private func volumeSliderChanged(_ sender: NSSlider) {
@@ -362,7 +450,7 @@ class SettingsView: NSView {
             label.stringValue = "\(sender.intValue)%"
         }
         
-        IkemenConfigManager.shared.saveValue(section: section, key: key, value: "\(sender.intValue)")
+        IkemenConfigManager.shared.save([key: "\(sender.intValue)"], section: section)
     }
     
     @objc private func clearImageCache(_ sender: NSButton) {

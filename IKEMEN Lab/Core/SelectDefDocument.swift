@@ -37,8 +37,6 @@ struct SelectDefDocument {
         }
     }
     
-    private static let encodings: [String.Encoding] = [.utf8, .windowsCP1252, .shiftJIS, .isoLatin1]
-    
     /// Entries that fill a slot without naming a character
     private static let placeholders: Set<String> = ["empty", "random", "randomselect"]
     
@@ -54,13 +52,10 @@ struct SelectDefDocument {
     
     init(contentsOf url: URL) throws {
         let data = try Data(contentsOf: url)
-        for encoding in Self.encodings {
-            if let text = String(data: data, encoding: encoding) {
-                self.init(text: text, encoding: encoding)
-                return
-            }
+        guard let (text, encoding) = GameText.decode(data) else {
+            throw CocoaError(.fileReadInapplicableStringEncoding)
         }
-        throw CocoaError(.fileReadInapplicableStringEncoding)
+        self.init(text: text, encoding: encoding)
     }
     
     var text: String {

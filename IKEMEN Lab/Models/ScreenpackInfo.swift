@@ -53,6 +53,17 @@ public struct ScreenpackInfo: Identifiable, Hashable {
     /// Whether this screenpack is currently active in Ikemen GO
     public var isActive: Bool = false
     
+    /// Path of the .def below the game folder when this is a separate set of lifebars
+    /// rather than a whole screenpack
+    public let lifebarsPath: String?
+    
+    /// How collections refer to it: the screenpack's folder or the lifebars' .def, below the game folder
+    var collectionPath: String {
+        if let lifebarsPath = lifebarsPath { return lifebarsPath }
+        let folder = defFile.deletingLastPathComponent().lastPathComponent
+        return folder == "data" ? "data" : "data/\(folder)"
+    }
+    
     /// Maximum character slots in the select screen (rows × columns)
     public var characterSlots: Int {
         return selectRows * selectColumns
@@ -115,7 +126,7 @@ public struct ScreenpackInfo: Identifiable, Hashable {
             if let coord = localcoord {
                 return coord.width >= 1280 ? "HD lifebar set" : "Classic lifebar set"
             }
-            return "Custom lifebar set"
+            return "Lifebar set"
         case "Storyboard":
             return "Animated storyboard"
         default:
@@ -129,6 +140,7 @@ public struct ScreenpackInfo: Identifiable, Hashable {
     public init(defFile: URL, isActive: Bool = false) {
         self.defFile = defFile
         self.isActive = isActive
+        self.lifebarsPath = nil
         
         // ID is the folder name containing the screenpack
         let folderName = defFile.deletingLastPathComponent().lastPathComponent
@@ -248,6 +260,23 @@ public struct ScreenpackInfo: Identifiable, Hashable {
         } else {
             self.selectColumns = 0
         }
+    }
+    
+    /// Lifebars, shown next to screenpacks
+    init(lifebars: LifebarInfo, isActive: Bool) {
+        id = lifebars.path
+        name = lifebars.name
+        author = lifebars.author.isEmpty ? "Unknown" : lifebars.author
+        defFile = lifebars.defFile
+        sffFile = DEFParser.parse(url: lifebars.defFile)?.value(for: "sff", inSection: "files")
+            .flatMap { DEFParser.resolve($0, from: lifebars.defFile) }
+        let size = (lifebars.localcoord ?? "").split(separator: "x").compactMap { Int($0) }
+        localcoord = size.count >= 2 ? (size[0], size[1]) : nil
+        components = .fightScreen
+        selectRows = 0
+        selectColumns = 0
+        lifebarsPath = lifebars.path
+        self.isActive = isActive
     }
     
     // MARK: - Hashable

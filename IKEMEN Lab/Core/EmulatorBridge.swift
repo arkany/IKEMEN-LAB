@@ -2,99 +2,6 @@ import Foundation
 import Combine
 import AppKit
 
-// MARK: - Notifications
-
-extension Notification.Name {
-    static let contentChanged = Notification.Name("ContentChanged")
-    static let gameStatusChanged = Notification.Name("GameStatusChanged")
-}
-
-// MARK: - Errors
-
-/// Error types for Ikemen GO operations
-enum IkemenError: LocalizedError {
-    case engineNotFound
-    case engineLaunchFailed(String)
-    case contentNotFound(String)
-    case installFailed(String)
-    case invalidContent(String)
-    case duplicateContent(String)
-    case selectDefNotFound
-    case fileWriteFailed(URL, String)
-    case metadataError(String)
-    
-    var errorDescription: String? {
-        switch self {
-        case .engineNotFound:
-            return "Ikemen GO engine not found"
-        case .engineLaunchFailed(let reason):
-            return "Failed to launch Ikemen GO: \(reason)"
-        case .contentNotFound(let name):
-            return "Content not found: \(name)"
-        case .installFailed(let reason):
-            return "Failed to install content: \(reason)"
-        case .invalidContent(let reason):
-            return "Invalid content: \(reason)"
-        case .duplicateContent(let name):
-            return "Content already exists: \(name)"
-        case .selectDefNotFound:
-            return "select.def not found"
-        case .fileWriteFailed(let url, let reason):
-            return "Failed to write \(url.lastPathComponent): \(reason)"
-        case .metadataError(let reason):
-            return "Metadata error: \(reason)"
-        }
-    }
-    
-    var recoverySuggestion: String? {
-        switch self {
-        case .engineNotFound:
-            return "Make sure Ikemen GO is bundled with the application."
-        case .engineLaunchFailed:
-            return "Try restarting the application."
-        case .contentNotFound:
-            return "Check that the content files exist in the content directory."
-        case .installFailed:
-            return "Make sure you have write permissions and enough disk space."
-        case .invalidContent:
-            return "The content file may be corrupted or in an unsupported format."
-        case .duplicateContent:
-            return "Do you want to replace the existing content?"
-        case .selectDefNotFound:
-            return "Make sure a valid Ikemen GO installation is selected."
-        case .fileWriteFailed:
-            return "Check that you have write permissions and the disk is not full."
-        case .metadataError:
-            return "Try refreshing the content library."
-        }
-    }
-}
-
-// MARK: - Content Types
-
-/// Types of MUGEN/Ikemen GO content
-enum ContentType: String, CaseIterable {
-    case character = "chars"
-    case stage = "stages"
-    case screenpack = "data"
-    case font = "font"
-    case sound = "sound"
-    
-    var displayName: String {
-        switch self {
-        case .character: return "Characters"
-        case .stage: return "Stages"
-        case .screenpack: return "Screenpacks"
-        case .font: return "Fonts"
-        case .sound: return "Sounds"
-        }
-    }
-    
-    var directoryName: String {
-        return rawValue
-    }
-}
-
 // MARK: - Models (see Models/ folder)
 // CharacterInfo -> Models/CharacterInfo.swift
 // StageInfo -> Models/StageInfo.swift
@@ -126,25 +33,17 @@ class IkemenBridge: ObservableObject {
     @Published private(set) var characters: [CharacterInfo] = []
     @Published private(set) var stages: [StageInfo] = []
     @Published private(set) var screenpacks: [ScreenpackInfo] = []
-    @Published private(set) var activeScreenpackPath: String?
+    /// Every set of lifebars in the game folder. The active one is what the active screenpack shows.
+    @Published private(set) var lifebars: [ScreenpackInfo] = []
     
     // MARK: - Process
     
+    /// The game, when it runs as a bare binary rather than an app
     private var ikemenProcess: Process?
-    private var outputPipe: Pipe?
-    private var errorPipe: Pipe?
     
     // MARK: - Paths
     
-    private let appSupportURL: URL
-    private let contentPath: URL
-    private let charsPath: URL
-    private let stagesPath: URL
-    private let dataPath: URL
-    private let fontPath: URL
-    private let soundPath: URL
-    
-    // Engine binary path (bundled or development)
+    /// The game: an app bundle or a bare binary
     private var enginePath: URL?
     private var engineWorkingDirectory: URL?
     
@@ -156,23 +55,24 @@ class IkemenBridge: ObservableObject {
     /// Set the working directory (used by FRE when user selects IKEMEN GO location)
     public func setWorkingDirectory(_ url: URL) {
         engineWorkingDirectory = url
-        
-        // Try to find the engine binary in the new location
-        let fm = FileManager.default
-        let possibleBinaries = [
-            url.appendingPathComponent("Ikemen_GO_MacOSARM"),
-            url.appendingPathComponent("Ikemen_GO_MacOS"),
-            url.appendingPathComponent("I.K.E.M.E.N-Go.app/Contents/MacOS/Ikemen_GO_MacOSARM"),
-            url.appendingPathComponent("I.K.E.M.E.N-Go.app/Contents/MacOS/Ikemen_GO_MacOS"),
-        ]
-        
-        for binary in possibleBinaries {
-            if fm.fileExists(atPath: binary.path) {
-                enginePath = binary
-                print("Found engine at: \(binary.path)")
-                break
-            }
+        enginePath = Self.findEngine(in: url)
+        print("Engine: \(enginePath?.path ?? "not found in \(url.path)")")
+        do {
+            try MetadataStore.shared.initialize(workingDir: url)
+        } catch {
+            print("Failed to initialize MetadataStore: \(error)")
         }
+    }
+    
+    private static func findEngine(in folder: URL) -> URL? {
+        #if arch(arm64)
+        let binaries = ["Ikemen_GO_MacOSARM", "Ikemen_GO_MacOS"]
+        #else
+        let binaries = ["Ikemen_GO_MacOS"]
+        #endif
+        return (["I.K.E.M.E.N-Go.app"] + binaries)
+            .map { folder.appendingPathComponent($0) }
+            .first { FileManager.default.fileExists(atPath: $0.path) }
     }
     
     // For tracking the launched app
@@ -182,32 +82,11 @@ class IkemenBridge: ObservableObject {
     // MARK: - Initialization
     
     private init() {
-        // Setup application support directories
-        let fileManager = FileManager.default
-        let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        appSupportURL = appSupport.appendingPathComponent("MacMugen", isDirectory: true)
-        
-        // Content directories mirror Ikemen GO structure
-        contentPath = appSupportURL.appendingPathComponent("Content", isDirectory: true)
-        charsPath = contentPath.appendingPathComponent("chars", isDirectory: true)
-        stagesPath = contentPath.appendingPathComponent("stages", isDirectory: true)
-        dataPath = contentPath.appendingPathComponent("data", isDirectory: true)
-        fontPath = contentPath.appendingPathComponent("font", isDirectory: true)
-        soundPath = contentPath.appendingPathComponent("sound", isDirectory: true)
-        
-        createDirectoriesIfNeeded()
         findEngine()
-        loadContent()
         setupTerminationObserver()
         setupCollectionObserver()
-        
-        print("IkemenBridge initialized")
-        print("Content path: \(contentPath.path)")
-        if let enginePath = enginePath {
-            print("Engine path: \(enginePath.path)")
-        }
-        
-        // Listen for collection activation
+        detectRunningGame()
+        loadContent()
     }
     
     deinit {
@@ -215,7 +94,6 @@ class IkemenBridge: ObservableObject {
             NSWorkspace.shared.notificationCenter.removeObserver(observer)
         }
         NotificationCenter.default.removeObserver(self, name: .collectionActivated, object: nil)
-        terminateEngine()
     }
     
     // MARK: - Termination Observer
@@ -242,13 +120,22 @@ class IkemenBridge: ObservableObject {
             engineState = .idle
             NotificationCenter.default.post(name: .gameStatusChanged, object: nil)
         } else if let executableURL = app.executableURL,
-                  executableURL.lastPathComponent.contains("Ikemen") {
+                  executableURL.lastPathComponent.contains("Ikemen_GO") {
             // Fallback check by name
             print("Ikemen GO terminated: \(app.localizedName ?? "unknown")")
             launchedAppPID = nil
             engineState = .idle
             NotificationCenter.default.post(name: .gameStatusChanged, object: nil)
         }
+    }
+    
+    /// The game keeps running when this app quits, so it can already be open at launch
+    private func detectRunningGame() {
+        guard let app = NSWorkspace.shared.runningApplications.first(where: {
+            $0.executableURL?.lastPathComponent.contains("Ikemen_GO") == true
+        }) else { return }
+        launchedAppPID = app.processIdentifier
+        engineState = .running
     }
     
     private func setupCollectionObserver() {
@@ -274,6 +161,11 @@ class IkemenBridge: ObservableObject {
             // Future: Show alert to user? For now proceed but log it.
         }
         
+        // Remember the main roster's look, so it can come back later
+        if !collection.isDefault, !RosterSwitcher.isMainRosterSetAside(in: engineDir) {
+            rememberMainLook(in: engineDir)
+        }
+        
         // Swap in the collection's roster
         let mainName = CollectionStore.shared.collections.first { $0.isDefault }?.name ?? ""
         let result = Result { try RosterSwitcher.activate(collection, in: engineDir, mainName: mainName) }
@@ -282,12 +174,12 @@ class IkemenBridge: ObservableObject {
         case .success:
             print("Successfully activated collection: \(collection.name)")
             
-            // Set screenpack - use collection's screenpack or reset to default
-            if let screenpackPath = collection.screenpackPath, !screenpackPath.isEmpty {
-                self.setActiveScreenpackByPath(screenpackPath)
-            } else {
-                // Reset to default screenpack when collection has none
-                self.setActiveScreenpackByPath("data/system.def")
+            let problems = applyLook(of: collection)
+            guard problems.isEmpty else {
+                DispatchQueue.main.async {
+                    ToastManager.shared.showError(title: "Collection activated without its look", subtitle: problems.joined(separator: "\n"))
+                }
+                return
             }
             
             DispatchQueue.main.async {
@@ -309,19 +201,6 @@ class IkemenBridge: ObservableObject {
         }
     }
     
-    // MARK: - Directory Setup
-    
-    private func createDirectoriesIfNeeded() {
-        let fileManager = FileManager.default
-        let directories = [appSupportURL, contentPath, charsPath, stagesPath, dataPath, fontPath, soundPath]
-        
-        for directory in directories {
-            if !fileManager.fileExists(atPath: directory.path) {
-                try? fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
-            }
-        }
-    }
-    
     // MARK: - Engine Discovery
     
     private func findEngine() {
@@ -335,36 +214,23 @@ class IkemenBridge: ObservableObject {
         
         // Check for bundled engine
         if let bundledEngine = Bundle.main.url(forResource: "Ikemen_GO_MacOSARM", withExtension: nil, subdirectory: "Ikemen-GO") {
-            enginePath = bundledEngine
-            engineWorkingDirectory = bundledEngine.deletingLastPathComponent()
+            setWorkingDirectory(bundledEngine.deletingLastPathComponent())
             return
         }
         
         // Check for bundled .app
         if let bundledApp = Bundle.main.url(forResource: "I.K.E.M.E.N-Go", withExtension: "app", subdirectory: "Ikemen-GO") {
-            let binary = bundledApp.appendingPathComponent("Contents/MacOS/Ikemen_GO_MacOSARM")
-            if fileManager.fileExists(atPath: binary.path) {
-                enginePath = binary
-                // Working directory should be where the content is (parent of .app)
-                engineWorkingDirectory = bundledApp.deletingLastPathComponent()
-                return
-            }
+            // Working directory should be where the content is (parent of .app)
+            setWorkingDirectory(bundledApp.deletingLastPathComponent())
+            return
         }
         
         #if DEBUG
         // Development fallback - look in workspace
-        let devPaths = [
-            URL(fileURLWithPath: "/Users/davidphillips/Sites/macmame/Ikemen-GO/I.K.E.M.E.N-Go.app/Contents/MacOS/Ikemen_GO_MacOSARM"),
-        ]
-        
-        for path in devPaths {
-            if fileManager.fileExists(atPath: path.path) {
-                enginePath = path
-                // For the .app bundle, working directory is where content folders are
-                engineWorkingDirectory = URL(fileURLWithPath: "/Users/davidphillips/Sites/macmame/Ikemen-GO")
-                print("Found development engine at: \(path.path)")
-                return
-            }
+        let devFolder = URL(fileURLWithPath: "/Users/davidphillips/Sites/macmame/Ikemen-GO")
+        if Self.findEngine(in: devFolder) != nil {
+            setWorkingDirectory(devFolder)
+            return
         }
         #endif
         
@@ -373,97 +239,119 @@ class IkemenBridge: ObservableObject {
     
     // MARK: - Content Management
     
-    /// Reload all content from disk
-    func loadContent() {
-        loadCharacters()
-        loadStages()
-        loadScreenpacks()
+    /// What a scan of the game folder found
+    private struct Library {
+        var characters: [CharacterInfo] = []
+        /// Characters in the order of the main roster, which differs while another collection is active
+        var mainRosterCharacters: [CharacterInfo] = []
+        var stages: [StageInfo] = []
+        var screenpacks: [ScreenpackInfo] = []
+        var lifebars: [ScreenpackInfo] = []
+        var renames: [(from: String, to: String)] = []
     }
     
-    /// Refresh stages list from disk
-    func refreshStages() {
-        loadStages()
+    private let loadQueue = DispatchQueue(label: "com.ikemenlab.library", qos: .userInitiated)
+    private let loadLock = NSLock()
+    private var isLoadWaiting = false
+    private var loadCompletions: [() -> Void] = []
+    
+    /// Reload all content from disk in the background.
+    /// Requests that come in while one is waiting to start share its scan.
+    /// - Parameter completion: Called on the main thread once the published content is up to date
+    func loadContent(completion: (() -> Void)? = nil) {
+        loadLock.lock()
+        if let completion = completion { loadCompletions.append(completion) }
+        let startsLoad = !isLoadWaiting
+        isLoadWaiting = true
+        loadLock.unlock()
+        guard startsLoad else { return }
+        
+        loadQueue.async { [weak self] in
+            guard let self = self else { return }
+            self.loadLock.lock()
+            self.isLoadWaiting = false
+            let completions = self.loadCompletions
+            self.loadCompletions = []
+            self.loadLock.unlock()
+            
+            let folder = self.engineWorkingDirectory
+            let library = folder.map(self.scan)
+            DispatchQueue.main.async {
+                // The person may have picked another folder meanwhile, which has its own scan coming
+                if let library = library, folder == self.engineWorkingDirectory {
+                    self.publish(library)
+                }
+                completions.forEach { $0() }
+            }
+        }
+    }
+    
+    private func scan(_ workingDir: URL) -> Library {
+        var library = Library()
+        loadCharacters(in: workingDir, into: &library)
+        library.stages = loadStages(in: workingDir)
+        library.screenpacks = loadScreenpacks(in: workingDir)
+        
+        // Lifebars inside a screenpack are listed too, because any screenpack can use them
+        library.lifebars = Lifebars.installed(in: workingDir).map {
+            ScreenpackInfo(lifebars: $0, isActive: Lifebars.isActive($0, in: workingDir))
+        }
+        
+        do {
+            library.renames = try MetadataStore.shared.sync(characters: library.characters, stages: library.stages, in: workingDir)
+            for rename in library.renames {
+                SelectDefManager.shared.updateSelectDefEntry(from: rename.from, to: rename.to, in: workingDir)
+            }
+            if !library.renames.isEmpty {
+                // Their roster status changed
+                loadCharacters(in: workingDir, into: &library)
+            }
+        } catch {
+            print("Failed to sync library: \(error)")
+        }
+        return library
+    }
+    
+    private func publish(_ library: Library) {
+        characters = library.characters
+        stages = library.stages
+        screenpacks = library.screenpacks
+        lifebars = library.lifebars
+        
+        for rename in library.renames {
+            CollectionStore.shared.renameCharacter(from: rename.from, to: rename.to)
+        }
+        CollectionStore.shared.syncDefaultCollection(
+            characters: library.mainRosterCharacters.map { (folder: $0.directory.lastPathComponent, def: $0.defFile.lastPathComponent) },
+            stages: library.stages.map(\.collectionEntry)
+        )
+        CollectionStore.shared.refreshSmartCollections()
+        NotificationCenter.default.post(name: .libraryLoaded, object: nil)
     }
     
     /// Load all characters from the chars directory
-    private func loadCharacters() {
-        var foundCharacters: [CharacterInfo] = []
-        let fileManager = FileManager.default
-        
-        // Scan the chars directory in the engine's working directory
-        guard let workingDir = engineWorkingDirectory else { return }
-        let engineCharsPath = workingDir.appendingPathComponent("chars")
-        
-        // Parse select.def status
+    private func loadCharacters(in workingDir: URL, into library: inout Library) {
         let (activeSet, disabledSet) = SelectDefManager.shared.characterStatus(in: workingDir)
-        let selectDefOrder = SelectDefManager.shared.readCharacterOrder(from: workingDir)
+        let folders = (try? FileManager.default.contentsOfDirectory(
+            at: workingDir.appendingPathComponent("chars"),
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: .skipsHiddenFiles
+        )) ?? []
         
-        guard let charDirs = try? fileManager.contentsOfDirectory(at: engineCharsPath, includingPropertiesForKeys: [.isDirectoryKey]) else {
-            return
+        let found = folders.compactMap { folder -> CharacterInfo? in
+            guard let defFile = DEFParser.mainCharacterDef(in: folder) else { return nil }
+            let key = folder.lastPathComponent.lowercased()
+            let status: ContentStatus = activeSet.contains(key) ? .active : disabledSet.contains(key) ? .disabled : .unregistered
+            return CharacterInfo(directory: folder, defFile: defFile, status: status)
         }
         
-        for charDir in charDirs {
-            var isDirectory: ObjCBool = false
-            guard fileManager.fileExists(atPath: charDir.path, isDirectory: &isDirectory), isDirectory.boolValue else {
-                continue
-            }
-            
-            // Look for .def file
-            let defName = charDir.lastPathComponent + ".def"
-            let directDefFile = charDir.appendingPathComponent(defName)
-            var targetDefFile: URL?
-
-            if fileManager.fileExists(atPath: directDefFile.path) && DEFParser.isValidCharacterDefFile(directDefFile) {
-                targetDefFile = directDefFile
-            } else {
-                // Try to find a suitable .def file in the directory
-                if let contents = try? fileManager.contentsOfDirectory(at: charDir, includingPropertiesForKeys: nil) {
-                    let defFiles = contents.filter { $0.pathExtension.lowercased() == "def" }
-                    // Filter to only valid character def files
-                    let characterDefFiles = defFiles.filter { DEFParser.isValidCharacterDefFile($0) }
-                    
-                    // Prefer def file matching folder name, otherwise take first valid one
-                    let folderName = charDir.lastPathComponent.lowercased()
-                    let preferredDef = characterDefFiles.first { file in
-                        file.deletingPathExtension().lastPathComponent.lowercased() == folderName
-                    } ?? characterDefFiles.first
-                    
-                    targetDefFile = preferredDef
-                }
-            }
-            
-            if let defFile = targetDefFile {
-                // determine status
-                let folderKey = charDir.lastPathComponent.lowercased()
-                
-                var status: ContentStatus = .unregistered
-                if activeSet.contains(folderKey) {
-                    status = .active
-                } else if disabledSet.contains(folderKey) {
-                    status = .disabled
-                }
-                
-                let charInfo = CharacterInfo(directory: charDir, defFile: defFile, status: status)
-                foundCharacters.append(charInfo)
-            }
-        }
-        
-        // Sort characters according to select.def order
-        let sortedCharacters = sortCharactersBy(selectDefOrder: selectDefOrder, characters: foundCharacters)
+        let order = SelectDefManager.shared.readCharacterOrder(from: workingDir)
         let mainOrder = SelectDefManager.shared.readMainCharacterOrder(from: workingDir)
-        let mainRosterCharacters = mainOrder == selectDefOrder
-            ? sortedCharacters
-            : sortCharactersBy(selectDefOrder: mainOrder, characters: foundCharacters)
-        
-        DispatchQueue.main.async {
-            self.characters = sortedCharacters
-            
-            // Sync the default collection with loaded characters, in the main roster's order
-            let charData = mainRosterCharacters.map { (folder: $0.directory.lastPathComponent, def: $0.defFile.lastPathComponent) }
-            CollectionStore.shared.syncDefaultCollectionCharacters(charData)
-        }
-        
-        print("Loaded \(foundCharacters.count) characters")
+        library.characters = sortCharactersBy(selectDefOrder: order, characters: found)
+        library.mainRosterCharacters = mainOrder == order
+            ? library.characters
+            : sortCharactersBy(selectDefOrder: mainOrder, characters: found)
+        print("Loaded \(found.count) characters")
     }
     
     /// Sort characters according to select.def order, with any unlisted characters at the end alphabetically
@@ -487,13 +375,11 @@ class IkemenBridge: ObservableObject {
     }
     
     /// Load all stages from the stages directory
-    private func loadStages() {
+    private func loadStages(in workingDir: URL) -> [StageInfo] {
         var foundStages: [StageInfo] = []
         let fileManager = FileManager.default
-        
-        guard let workingDir = engineWorkingDirectory else { return }
         let engineStagesPath = workingDir.appendingPathComponent("stages")
-
+        
         // Parse select.def for stage status
         let (activeSet, disabledSet) = SelectDefManager.shared.stageStatus(in: workingDir)
         
@@ -515,7 +401,7 @@ class IkemenBridge: ObservableObject {
         
         // Search for .def files at top level and one level deep (in subdirectories)
         guard let stageItems = try? fileManager.contentsOfDirectory(at: engineStagesPath, includingPropertiesForKeys: [.isDirectoryKey]) else {
-            return
+            return []
         }
         
         for item in stageItems {
@@ -543,186 +429,100 @@ class IkemenBridge: ObservableObject {
             }
         }
         
-        DispatchQueue.main.async {
-            let sortedStages = foundStages.sorted { $0.name.lowercased() < $1.name.lowercased() }
-            self.stages = sortedStages
-            
-            // Sync default collection
-            CollectionStore.shared.syncDefaultCollectionStages(sortedStages.map(\.collectionEntry))
-        }
-        
         print("Loaded \(foundStages.count) stages")
+        return foundStages.sorted { $0.name.lowercased() < $1.name.lowercased() }
     }
     
     /// Load all screenpacks from the data directory
-    private func loadScreenpacks() {
-        var foundScreenpacks: [ScreenpackInfo] = []
-        let fileManager = FileManager.default
+    private func loadScreenpacks(in workingDir: URL) -> [ScreenpackInfo] {
+        let data = workingDir.appendingPathComponent("data")
+        let activePath = ActiveScreenpack.path(in: workingDir).lowercased()
+        let folders = (try? FileManager.default.contentsOfDirectory(
+            at: data, includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles)) ?? []
         
-        guard let workingDir = engineWorkingDirectory else { return }
-        let dataPath = workingDir.appendingPathComponent("data")
-        
-        // First, read the active screenpack from config
-        let activeMotif = readActiveMotifFromConfig(in: workingDir)
-        
-        // Look for screenpack directories in data/
-        guard let dataDirs = try? fileManager.contentsOfDirectory(at: dataPath, includingPropertiesForKeys: [.isDirectoryKey]) else {
-            return
-        }
-        
-        for dir in dataDirs {
-            var isDirectory: ObjCBool = false
-            guard fileManager.fileExists(atPath: dir.path, isDirectory: &isDirectory), isDirectory.boolValue else {
-                continue
-            }
-            
-            // Look for system.def in the directory
-            let systemDef = dir.appendingPathComponent("system.def")
-            if fileManager.fileExists(atPath: systemDef.path) {
-                // Check if this is the active screenpack
-                let relativePath = "data/\(dir.lastPathComponent)/system.def"
-                let isActive = (activeMotif == relativePath) || (activeMotif == dir.lastPathComponent)
-                
-                let screenpackInfo = ScreenpackInfo(defFile: systemDef, isActive: isActive)
-                foundScreenpacks.append(screenpackInfo)
-            }
-        }
-        
-        // Also check for system.def directly in data/ (default screenpack)
-        let defaultSystemDef = dataPath.appendingPathComponent("system.def")
-        if fileManager.fileExists(atPath: defaultSystemDef.path) {
-            let isActive = (activeMotif == "data/system.def") || (activeMotif == nil) || activeMotif?.isEmpty == true
-            let defaultScreenpack = ScreenpackInfo(defFile: defaultSystemDef, isActive: isActive)
-            foundScreenpacks.append(defaultScreenpack)
-        }
-        
-        DispatchQueue.main.async {
-            self.activeScreenpackPath = activeMotif
-            self.screenpacks = foundScreenpacks.sorted { 
+        // The default screenpack sits directly in data/
+        let paths = ["data/system.def"] + folders.map { "data/\($0.lastPathComponent)/system.def" }
+        return paths
+            .filter { FileManager.default.fileExists(atPath: workingDir.appendingPathComponent($0).path) }
+            .map { ScreenpackInfo(defFile: workingDir.appendingPathComponent($0), isActive: $0.lowercased() == activePath) }
+            .sorted {
                 // Active first, then alphabetical
-                if $0.isActive != $1.isActive {
-                    return $0.isActive
-                }
-                return $0.name.lowercased() < $1.name.lowercased() 
+                if $0.isActive != $1.isActive { return $0.isActive }
+                return $0.name.lowercased() < $1.name.lowercased()
             }
-        }
-        
-        print("Loaded \(foundScreenpacks.count) screenpacks, active: \(activeMotif ?? "default")")
     }
     
-    /// Read the active motif/screenpack path from Ikemen's config
-    private func readActiveMotifFromConfig(in workingDir: URL) -> String? {
-        // IKEMEN GO uses save/config.ini for the Motif setting
-        let configIniPath = workingDir.appendingPathComponent("save/config.ini")
-        if let content = try? String(contentsOf: configIniPath, encoding: .utf8) {
-            for line in content.components(separatedBy: .newlines) {
-                let trimmed = line.trimmingCharacters(in: .whitespaces)
-                if trimmed.lowercased().hasPrefix("motif") && trimmed.contains("=") {
-                    if let equalsIndex = trimmed.firstIndex(of: "=") {
-                        let value = String(trimmed[trimmed.index(after: equalsIndex)...])
-                            .trimmingCharacters(in: .whitespaces)
-                            .replacingOccurrences(of: "\"", with: "")
-                        if !value.isEmpty {
-                            return value
-                        }
-                    }
-                }
-            }
-        }
+    // MARK: - Screenpack and Lifebars
+    
+    /// Load a screenpack, and remember it for the active collection
+    func setActiveScreenpack(_ screenpack: ScreenpackInfo) throws {
+        guard let workingDir = engineWorkingDirectory else { throw IkemenError.engineNotFound }
+        let path = screenpack.collectionPath
         
-        // Fallback to data/system.def as default
-        return "data/system.def"
+        // Lifebars are set per screenpack, so the old one gets its own back
+        try Lifebars.activate(nil, in: workingDir)
+        try loadScreenpack(path, in: workingDir)
+        updateActiveCollection {
+            $0.screenpackPath = path
+            $0.lifebarsPath = nil
+        }
+        loadContent()
     }
     
-    /// Set the active screenpack
-    func setActiveScreenpack(_ screenpack: ScreenpackInfo) {
-        guard let workingDir = engineWorkingDirectory else { return }
-        
-        // Calculate the relative path for the motif
-        let relativePath: String
-        if screenpack.defFile.deletingLastPathComponent().lastPathComponent == "data" {
-            // Default screenpack in data/system.def
-            relativePath = "data/system.def"
-        } else {
-            // Screenpack in subdirectory data/name/system.def
-            let folderName = screenpack.defFile.deletingLastPathComponent().lastPathComponent
-            relativePath = "data/\(folderName)/system.def"
-        }
-        
-        // Update config.ini (the actual Ikemen GO config file)
-        let configPath = workingDir.appendingPathComponent("save/config.ini")
-        
-        do {
-            guard FileManager.default.fileExists(atPath: configPath.path) else {
-                print("config.ini not found at \(configPath.path)")
-                return
-            }
-            
-            var content = try String(contentsOf: configPath, encoding: .utf8)
-            
-            // Replace the Motif line
-            let motifPattern = #"(Motif\s*=\s*).+"#
-            if let regex = try? NSRegularExpression(pattern: motifPattern, options: []) {
-                let range = NSRange(content.startIndex..., in: content)
-                content = regex.stringByReplacingMatches(
-                    in: content,
-                    options: [],
-                    range: range,
-                    withTemplate: "$1\(relativePath)"
-                )
-            }
-            
-            try content.write(to: configPath, atomically: true, encoding: .utf8)
-            
-            print("Set active screenpack to: \(relativePath)")
-            
-            // Reload screenpacks to update active state
-            loadScreenpacks()
-            
-        } catch {
-            print("Failed to set active screenpack: \(error)")
-        }
+    /// Show other lifebars with the active screenpack, and remember them for the active collection
+    /// - Parameter path: Path of the .def below the game folder
+    func setActiveLifebars(_ path: String) throws {
+        guard let workingDir = engineWorkingDirectory else { throw IkemenError.engineNotFound }
+        try Lifebars.activate(path, in: workingDir)
+        let isCustomized = Lifebars.isCustomized(in: workingDir)
+        updateActiveCollection { $0.lifebarsPath = isCustomized ? path : nil }
+        loadContent()
     }
     
-    /// Set the active screenpack by path (used when activating collections)
-    func setActiveScreenpackByPath(_ path: String) {
-        guard let workingDir = engineWorkingDirectory else { return }
+    /// Load the screenpack and lifebars a collection asks for.
+    /// Without a screenpack of its own it uses the main roster's.
+    /// - Returns: What went wrong, if anything
+    @discardableResult
+    func applyLook(of collection: Collection) -> [String] {
+        guard let workingDir = engineWorkingDirectory else { return [] }
+        let mainPath = CollectionStore.shared.collections.first { $0.isDefault }?.screenpackPath
+        let screenpackPath = [collection.screenpackPath, mainPath].compactMap { $0 }.first { !$0.isEmpty }
         
-        // path is like "data/Masters_Project" - need to add system.def
-        let relativePath = path.hasSuffix("system.def") ? path : "\(path)/system.def"
-        
-        // IKEMEN GO uses config.ini for settings
-        let configPath = workingDir.appendingPathComponent("save/config.ini")
-        
-        do {
-            guard FileManager.default.fileExists(atPath: configPath.path) else {
-                print("config.ini not found at \(configPath.path)")
-                return
-            }
-            
-            var content = try String(contentsOf: configPath, encoding: .utf8)
-            
-            // Replace the Motif line - handles various spacing formats
-            // Pattern: Motif followed by spaces/tabs, =, spaces/tabs, then the value
-            let motifPattern = #"(Motif\s*=\s*).+"#
-            if let regex = try? NSRegularExpression(pattern: motifPattern, options: []) {
-                let range = NSRange(content.startIndex..., in: content)
-                content = regex.stringByReplacingMatches(
-                    in: content,
-                    options: [],
-                    range: range,
-                    withTemplate: "$1\(relativePath)"
-                )
-            }
-            
-            try content.write(to: configPath, atomically: true, encoding: .utf8)
-            
-            print("Set active screenpack to: \(relativePath)")
-            loadScreenpacks()
-            
-        } catch {
-            print("Failed to set active screenpack: \(error)")
+        var problems: [String] = []
+        func attempt(_ step: () throws -> Void) {
+            do { try step() } catch { problems.append(error.localizedDescription) }
         }
+        attempt { try Lifebars.activate(nil, in: workingDir) }
+        if let screenpackPath = screenpackPath {
+            attempt { try loadScreenpack(screenpackPath, in: workingDir) }
+        }
+        if let lifebarsPath = collection.lifebarsPath, !lifebarsPath.isEmpty {
+            attempt { try Lifebars.activate(lifebarsPath, in: workingDir) }
+        }
+        loadContent()
+        return problems
+    }
+    
+    private func loadScreenpack(_ path: String, in workingDir: URL) throws {
+        // Screenpacks bring their own roster file, but the game should use the one this app manages
+        if path != "data" {
+            ContentInstaller.shared.redirectScreenpackToGlobalSelectDef(screenpackPath: workingDir.appendingPathComponent(path))
+        }
+        try ActiveScreenpack.activate(path, in: workingDir)
+    }
+    
+    private func rememberMainLook(in workingDir: URL) {
+        guard var main = CollectionStore.shared.collections.first(where: { $0.isDefault }) else { return }
+        let path = ActiveScreenpack.path(in: workingDir)
+        main.screenpackPath = path.hasSuffix("/system.def") ? String(path.dropLast("/system.def".count)) : path
+        main.lifebarsPath = Lifebars.isCustomized(in: workingDir) ? Lifebars.activePath(in: workingDir) : nil
+        CollectionStore.shared.update(main)
+    }
+    
+    private func updateActiveCollection(_ change: (inout Collection) -> Void) {
+        guard var collection = CollectionStore.shared.activeCollection else { return }
+        change(&collection)
+        CollectionStore.shared.update(collection)
     }
     
     // MARK: - Engine Control
@@ -739,15 +539,14 @@ class IkemenBridge: ObservableObject {
             return
         }
         
-        DispatchQueue.main.async {
-            self.engineState = .launching
-        }
-        
-        // Find the .app bundle in the working directory
-        let appBundlePath = workingDir.appendingPathComponent("I.K.E.M.E.N-Go.app")
-        
-        guard FileManager.default.fileExists(atPath: appBundlePath.path) else {
+        guard let engine = enginePath, FileManager.default.fileExists(atPath: engine.path) else {
             throw IkemenError.engineNotFound
+        }
+        engineState = .launching
+        
+        guard engine.pathExtension == "app" else {
+            try launchBinary(engine, in: workingDir)
+            return
         }
         
         // Use NSWorkspace to properly launch the .app bundle
@@ -757,11 +556,7 @@ class IkemenBridge: ObservableObject {
         configuration.activates = true
         configuration.createsNewApplicationInstance = false
         
-        DispatchQueue.main.async {
-            self.engineState = .running
-        }
-        
-        workspace.openApplication(at: appBundlePath, configuration: configuration) { [weak self] runningApp, error in
+        workspace.openApplication(at: engine, configuration: configuration) { [weak self] runningApp, error in
             if let error = error {
                 print("Failed to launch Ikemen GO: \(error.localizedDescription)")
                 DispatchQueue.main.async {
@@ -780,6 +575,32 @@ class IkemenBridge: ObservableObject {
         }
     }
     
+    /// Run a bare binary, which has to start in the game folder to find its content
+    private func launchBinary(_ binary: URL, in workingDir: URL) throws {
+        let process = Process()
+        process.executableURL = binary
+        process.currentDirectoryURL = workingDir
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        process.terminationHandler = { [weak self] process in
+            DispatchQueue.main.async {
+                guard let self = self, self.ikemenProcess === process else { return }
+                self.ikemenProcess = nil
+                self.engineState = .terminated(process.terminationReason == .exit ? process.terminationStatus : 0)
+                NotificationCenter.default.post(name: .gameStatusChanged, object: nil)
+            }
+        }
+        do {
+            try process.run()
+        } catch {
+            engineState = .idle
+            throw IkemenError.engineLaunchFailed(error.localizedDescription)
+        }
+        ikemenProcess = process
+        engineState = .running
+        NotificationCenter.default.post(name: .gameStatusChanged, object: nil)
+    }
+    
     /// Terminate the running engine
     func terminateEngine() {
         // Find running Ikemen GO instances by name since we launched via NSWorkspace
@@ -789,7 +610,7 @@ class IkemenBridge: ObservableObject {
         for app in runningApps {
             // Check for Ikemen GO by executable name or bundle name
             if let executableURL = app.executableURL,
-               executableURL.lastPathComponent.contains("Ikemen") {
+               executableURL.lastPathComponent.contains("Ikemen_GO") {
                 app.terminate()
                 terminated = true
                 print("Terminating Ikemen GO: \(app.localizedName ?? "unknown")")
@@ -825,77 +646,5 @@ class IkemenBridge: ObservableObject {
             return true
         }
         return false
-    }
-    
-    // MARK: - Content Installation
-    
-    /// Install content from an archive file (zip, rar, 7z - auto-detects character or stage)
-    func installContent(from archiveURL: URL, overwrite: Bool = false) throws -> String {
-        guard let workingDir = engineWorkingDirectory else {
-            throw IkemenError.installFailed("Engine directory not found")
-        }
-        
-        let result = try ContentManager.shared.installContent(from: archiveURL, to: workingDir, overwrite: overwrite)
-        
-        // Reload content after installation
-        loadCharacters()
-        loadStages()
-        loadScreenpacks()
-        
-        return result
-    }
-    
-    /// Install content from a folder (auto-detects character or stage)
-    func installContentFolder(from folderURL: URL, overwrite: Bool = false) throws -> String {
-        guard let workingDir = engineWorkingDirectory else {
-            throw IkemenError.installFailed("Engine directory not found")
-        }
-        
-        let result = try ContentManager.shared.installContentFolder(from: folderURL, to: workingDir, overwrite: overwrite)
-        
-        // Reload content after installation
-        loadCharacters()
-        loadStages()
-        loadScreenpacks()
-        
-        return result
-    }
-    
-    /// Install a character from a zip file
-    func installCharacter(from zipURL: URL) throws {
-        _ = try installContent(from: zipURL)
-    }
-    
-    /// Install a stage from a zip file
-    func installStage(from zipURL: URL) throws {
-        _ = try installContent(from: zipURL)
-    }
-    
-    // MARK: - Paths
-    
-    /// Get the content directory URL
-    func getContentPath() -> URL {
-        return contentPath
-    }
-    
-    /// Get the characters directory URL
-    func getCharsPath() -> URL {
-        return charsPath
-    }
-    
-    /// Get the stages directory URL
-    func getStagesPath() -> URL {
-        return stagesPath
-    }
-    
-    /// Get path for a specific content type
-    func getPath(for contentType: ContentType) -> URL {
-        switch contentType {
-        case .character: return charsPath
-        case .stage: return stagesPath
-        case .screenpack: return dataPath
-        case .font: return fontPath
-        case .sound: return soundPath
-        }
     }
 }

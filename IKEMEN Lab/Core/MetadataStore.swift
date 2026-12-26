@@ -122,6 +122,8 @@ public final class MetadataStore {
         config.foreignKeysEnabled = true
         config.readonly = false
         
+        // Don't keep writing to the previous game folder if this one can't be opened
+        dbQueue = nil
         dbQueue = try DatabaseQueue(path: dbPath, configuration: config)
         
         try dbQueue?.write { db in
@@ -228,24 +230,43 @@ public final class MetadataStore {
     
     /// Insert or update character from CharacterInfo
     public func indexCharacter(_ info: CharacterInfo) throws {
-        let tagsString = info.inferredTags.joined(separator: ",")
-        
-        let record = CharacterRecord(
+        // An install counts as new, but keeps what was entered by hand
+        try upsertCharacter(record(for: info, existing: try character(id: info.id), installedAt: Date()))
+    }
+    
+    private func record(for info: CharacterInfo, existing: CharacterRecord?, installedAt: Date) -> CharacterRecord {
+        let tags = info.inferredTags.joined(separator: ",")
+        return CharacterRecord(
             id: info.id,
             name: info.displayName,
             author: info.author,
             versionDate: info.versionDate.isEmpty ? nil : info.versionDate,
             spriteFile: info.spriteFile,
             folderPath: info.directory.path,
-            installedAt: Date(),
+            installedAt: installedAt,
             updatedAt: Date(),
-            sourceGame: nil,
-            style: nil,
-            isHD: nil,
-            hasAI: nil,
-            tags: tagsString.isEmpty ? nil : tagsString
+            sourceGame: existing?.sourceGame,
+            style: existing?.style,
+            isHD: LibrarySync.isHD(info.defFile),
+            hasAI: LibrarySync.hasAI(info.defFile),
+            tags: tags.isEmpty ? nil : tags
         )
-        try upsertCharacter(record)
+    }
+    
+    /// Move a character's record, tags and web details to its new folder name
+    public func renameCharacter(from oldId: String, to newId: String, directory: URL) throws {
+        guard oldId != newId else { return }
+        try dbQueue?.write { db in
+            guard var record = try CharacterRecord.fetchOne(db, key: oldId) else { return }
+            record.id = newId
+            record.folderPath = directory.path
+            record.updatedAt = Date()
+            try record.save(db)
+            for table in [CharacterCustomTag.databaseTableName, ScrapedMetadata.databaseTableName] {
+                try db.execute(sql: "UPDATE OR IGNORE \(table) SET characterId = ? WHERE characterId = ?", arguments: [newId, oldId])
+            }
+            _ = try CharacterRecord.deleteOne(db, key: oldId)
+        }
     }
     
     /// Delete a character by ID
@@ -384,82 +405,78 @@ public final class MetadataStore {
     
     // MARK: - Sync Operations
     
-    /// Re-index all characters from filesystem
-    /// Useful for syncing database with actual content
-    public func reindexCharacters(from workingDir: URL) throws {
+    /// Bring the database in step with what was found in the game folder.
+    /// - Parameter workingDir: The game folder. Nothing is deleted unless its folders can be read.
+    /// - Returns: Characters whose folders were renamed outside the app
+    @discardableResult
+    public func sync(characters: [CharacterInfo], stages: [StageInfo], in workingDir: URL) throws -> [(from: String, to: String)] {
+        guard isInitialized else { return [] }
+        let renames = try syncCharacters(characters, in: workingDir)
+        try syncStages(stages, in: workingDir)
+        return renames
+    }
+    
+    private func syncCharacters(_ characters: [CharacterInfo], in workingDir: URL) throws -> [(from: String, to: String)] {
         let charsDir = workingDir.appendingPathComponent("chars")
+        guard let folders = try? fileManager.contentsOfDirectory(atPath: charsDir.path) else { return [] }
         
-        guard let folders = try? fileManager.contentsOfDirectory(at: charsDir, includingPropertiesForKeys: [.isDirectoryKey]) else {
-            return
+        var existing = Dictionary(uniqueKeysWithValues: try allCharacters().map { ($0.id, $0) })
+        // A folder that's still there but can't be read as a character keeps its record
+        var missing = Set(existing.keys).subtracting(folders)
+        let added = characters.filter { existing[$0.id] == nil }
+        
+        // Carry tags over before the old records go
+        let renames = LibrarySync.renames(
+            missing: missing.compactMap { existing[$0] }.map { ($0.id, .init(name: $0.name, author: $0.author)) },
+            added: added.map { ($0.id, .init(name: $0.displayName, author: $0.author)) }
+        )
+        for rename in renames {
+            try renameCharacter(from: rename.from, to: rename.to, directory: charsDir.appendingPathComponent(rename.to))
+            existing[rename.to] = try character(id: rename.to)
+            missing.remove(rename.from)
         }
         
-        // Get current DB records
-        let existingIds = Set(try allCharacters().map { $0.id })
-        var foundIds = Set<String>()
-        
-        for folder in folders {
-            var isDir: ObjCBool = false
-            guard fileManager.fileExists(atPath: folder.path, isDirectory: &isDir), isDir.boolValue else {
-                continue
-            }
-            
-            let charName = folder.lastPathComponent
-            if charName.hasPrefix(".") { continue }
-            
-            foundIds.insert(charName)
-            
-            // Find .def file
-            if let contents = try? fileManager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) {
-                let defFiles = contents.filter { $0.pathExtension.lowercased() == "def" }
-                if let defFile = defFiles.first {
-                    let info = CharacterInfo(directory: folder, defFile: defFile)
-                    try indexCharacter(info)
-                }
-            }
+        for info in characters {
+            let old = existing[info.id]
+            if let old = old, old.name == info.displayName, old.author == info.author, old.folderPath == info.directory.path,
+               old.hasAI != nil, old.updatedAt >= modificationDate(info.directory, info.defFile) { continue }
+            let installedAt = old?.installedAt ?? LibrarySync.dateAdded(info.directory)
+            try upsertCharacter(record(for: info, existing: old, installedAt: installedAt))
         }
-        
-        // Remove entries for deleted characters
-        let deletedIds = existingIds.subtracting(foundIds)
-        for id in deletedIds {
+        for id in missing {
             try deleteCharacter(id: id)
         }
+        return renames
     }
     
-    /// Re-index all stages from filesystem
-    public func reindexStages(from workingDir: URL) throws {
+    private func syncStages(_ stages: [StageInfo], in workingDir: URL) throws {
         let stagesDir = workingDir.appendingPathComponent("stages")
+        guard (try? fileManager.contentsOfDirectory(atPath: stagesDir.path)) != nil else { return }
         
-        guard let files = try? fileManager.contentsOfDirectory(at: stagesDir, includingPropertiesForKeys: nil) else {
-            return
+        let existing = Dictionary(uniqueKeysWithValues: try allStages().map { ($0.id, $0) })
+        for info in stages {
+            let old = existing[info.id]
+            if let old = old, old.name == info.name, old.author == info.author, old.filePath == info.defFile.path { continue }
+            try upsertStage(StageRecord(
+                id: info.id,
+                name: info.name,
+                author: info.author,
+                filePath: info.defFile.path,
+                installedAt: old?.installedAt ?? LibrarySync.dateAdded(info.defFile),
+                updatedAt: Date(),
+                sourceGame: old?.sourceGame,
+                resolution: old?.resolution
+            ))
         }
         
-        let existingIds = Set(try allStages().map { $0.id })
-        var foundIds = Set<String>()
-        
-        for file in files where file.pathExtension.lowercased() == "def" {
-            let stageId = file.deletingPathExtension().lastPathComponent
-            if stageId.hasPrefix(".") { continue }
-            
-            // Skip non-stage .def files (storyboards, characters, fonts, etc.)
-            guard DEFParser.isValidStageDefFile(file) else { continue }
-            
-            foundIds.insert(stageId)
-            
-            let info = StageInfo(defFile: file)
-            try indexStage(info)
-        }
-        
-        // Remove entries for deleted stages
-        let deletedIds = existingIds.subtracting(foundIds)
-        for id in deletedIds {
-            try deleteStage(id: id)
+        let found = Set(stages.map(\.id))
+        for record in existing.values where !found.contains(record.id) && !fileManager.fileExists(atPath: record.filePath) {
+            try deleteStage(id: record.id)
         }
     }
     
-    /// Full reindex of all content
-    public func reindexAll(from workingDir: URL) throws {
-        try reindexCharacters(from: workingDir)
-        try reindexStages(from: workingDir)
+    private func modificationDate(_ urls: URL...) -> Date {
+        urls.compactMap { (try? fileManager.attributesOfItem(atPath: $0.path))?[.modificationDate] as? Date }.max() ?? .distantPast
     }
     
     // MARK: - Distinct Values for Autocomplete

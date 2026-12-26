@@ -3,13 +3,30 @@ import Combine
 
 // MARK: - ScreenpackPickerSheet
 
-/// Sheet for selecting a screenpack for a collection
+/// Sheet for selecting a screenpack or lifebars for a collection
 /// Unlike character/stage pickers, this is single-selection
 class ScreenpackPickerSheet: NSViewController {
+    
+    enum Kind {
+        case screenpack
+        case lifebars
+        
+        var name: String { self == .screenpack ? "screenpack" : "lifebars" }
+        
+        /// What a collection gets when it doesn't choose
+        var defaultDescription: String {
+            self == .screenpack ? "Using the main roster's screenpack" : "Using the lifebars that come with the screenpack"
+        }
+        
+        fileprivate var path: WritableKeyPath<Collection, String?> {
+            self == .screenpack ? \.screenpackPath : \.lifebarsPath
+        }
+    }
     
     // MARK: - Properties
     
     private var collection: Collection
+    private let kind: Kind
     private var allScreenpacks: [ScreenpackInfo] = []
     private var filteredScreenpacks: [ScreenpackInfo] = []
     private var selectedScreenpackPath: String?
@@ -28,12 +45,13 @@ class ScreenpackPickerSheet: NSViewController {
     
     // MARK: - Initialization
     
-    init(collection: Collection) {
+    init(collection: Collection, kind: Kind) {
         self.collection = collection
+        self.kind = kind
         super.init(nibName: nil, bundle: nil)
         
         // Initialize with current selection
-        selectedScreenpackPath = collection.screenpackPath
+        selectedScreenpackPath = collection[keyPath: kind.path]
     }
     
     required init?(coder: NSCoder) {
@@ -62,7 +80,7 @@ class ScreenpackPickerSheet: NSViewController {
         headerView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(headerView)
         
-        titleLabel = NSTextField(labelWithString: "Select Screenpack")
+        titleLabel = NSTextField(labelWithString: "Select \(kind.name.capitalized)")
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         titleLabel.font = DesignFonts.header(size: 18)
         titleLabel.textColor = DesignColors.textPrimary
@@ -77,7 +95,7 @@ class ScreenpackPickerSheet: NSViewController {
         // Search field
         searchField = NSSearchField()
         searchField.translatesAutoresizingMaskIntoConstraints = false
-        searchField.placeholderString = "Search screenpacks..."
+        searchField.placeholderString = kind == .screenpack ? "Search screenpacks..." : "Search lifebars..."
         searchField.target = self
         searchField.action = #selector(searchChanged)
         searchField.sendsSearchStringImmediately = true
@@ -116,7 +134,7 @@ class ScreenpackPickerSheet: NSViewController {
         footerView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(footerView)
         
-        selectionLabel = NSTextField(labelWithString: "No screenpack selected (using default)")
+        selectionLabel = NSTextField(labelWithString: kind.defaultDescription)
         selectionLabel.translatesAutoresizingMaskIntoConstraints = false
         selectionLabel.font = DesignFonts.body(size: 13)
         selectionLabel.textColor = DesignColors.textSecondary
@@ -167,8 +185,8 @@ class ScreenpackPickerSheet: NSViewController {
     }
     
     private func loadScreenpacks() {
-        // Use IkemenBridge to get cached screenpacks
-        allScreenpacks = IkemenBridge.shared.screenpacks.sorted { $0.name.lowercased() < $1.name.lowercased() }
+        let bridge = IkemenBridge.shared
+        allScreenpacks = (kind == .screenpack ? bridge.screenpacks : bridge.lifebars).sorted { $0.name.lowercased() < $1.name.lowercased() }
         filteredScreenpacks = allScreenpacks
         
         collectionView.reloadData()
@@ -177,10 +195,10 @@ class ScreenpackPickerSheet: NSViewController {
     
     private func updateSelectionLabel() {
         if let path = selectedScreenpackPath,
-           let screenpack = allScreenpacks.first(where: { screenpackPath(for: $0) == path }) {
+           let screenpack = allScreenpacks.first(where: { $0.collectionPath == path }) {
             selectionLabel.stringValue = "Selected: \(screenpack.name)"
         } else {
-            selectionLabel.stringValue = "No screenpack selected (using default)"
+            selectionLabel.stringValue = kind.defaultDescription
         }
     }
     
@@ -218,25 +236,11 @@ class ScreenpackPickerSheet: NSViewController {
         }
     }
     
-    private func screenpackPath(for screenpack: ScreenpackInfo) -> String {
-        // Return relative path from Ikemen GO root (e.g., "data/MvC2")
-        guard let workingDir = IkemenBridge.shared.workingDirectory else {
-            return screenpack.defFile.deletingLastPathComponent().lastPathComponent
-        }
-        
-        let screenpackDir = screenpack.defFile.deletingLastPathComponent()
-        if let relativePath = screenpackDir.path.replacingOccurrences(of: workingDir.path + "/", with: "").nilIfEmpty {
-            return relativePath
-        }
-        return screenpackDir.lastPathComponent
-    }
-    
     private func syncToCollection() {
         // Get current collection
         guard var updatedCollection = CollectionStore.shared.collection(withId: collection.id) else { return }
         
-        // Update screenpack
-        updatedCollection.screenpackPath = selectedScreenpackPath
+        updatedCollection[keyPath: kind.path] = selectedScreenpackPath
         CollectionStore.shared.update(updatedCollection)
         
         // Update local reference
@@ -254,14 +258,6 @@ class ScreenpackPickerSheet: NSViewController {
     }
 }
 
-// MARK: - String Extension
-
-fileprivate extension String {
-    var nilIfEmpty: String? {
-        return isEmpty ? nil : self
-    }
-}
-
 // MARK: - NSCollectionViewDataSource
 
 extension ScreenpackPickerSheet: NSCollectionViewDataSource {
@@ -272,7 +268,7 @@ extension ScreenpackPickerSheet: NSCollectionViewDataSource {
     func collectionView(_ collectionView: NSCollectionView, itemForRepresentedObjectAt indexPath: IndexPath) -> NSCollectionViewItem {
         let item = collectionView.makeItem(withIdentifier: ScreenpackPickerItem.identifier, for: indexPath) as! ScreenpackPickerItem
         let screenpack = filteredScreenpacks[indexPath.item]
-        let path = screenpackPath(for: screenpack)
+        let path = screenpack.collectionPath
         item.configure(with: screenpack, isSelected: isScreenpackSelected(path))
         item.onSelect = { [weak self] in
             self?.selectScreenpack(path)
@@ -361,7 +357,9 @@ class ScreenpackPickerItem: NSCollectionViewItem {
     
     func configure(with screenpack: ScreenpackInfo, isSelected: Bool) {
         nameLabel.stringValue = screenpack.name
-        detailLabel.stringValue = "\(screenpack.resolutionString) • \(screenpack.characterLimitString)"
+        // Lifebars often share a name, so show where they are
+        detailLabel.stringValue = screenpack.lifebarsPath ?? "\(screenpack.resolutionString) • \(screenpack.characterLimitString)"
+        detailLabel.toolTip = detailLabel.stringValue
         updateSelection(isSelected)
     }
     

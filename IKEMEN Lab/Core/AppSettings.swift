@@ -1,5 +1,13 @@
 import Foundation
 
+/// Import mode determines how IKEMEN Lab interacts with existing content
+public enum ImportMode: String, Codable {
+    /// Full automation: normalize names, organize folders, manage select.def
+    case freshStart = "freshStart"
+    /// Read-only indexing; all modifications are opt-in and reversible
+    case existingSetup = "existingSetup"
+}
+
 /// Centralized app settings using UserDefaults
 /// Provides type-safe access to all MacMugen preferences
 public final class AppSettings {
