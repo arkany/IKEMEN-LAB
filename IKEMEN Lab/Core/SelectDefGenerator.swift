@@ -200,7 +200,7 @@ class SelectDefGenerator {
         return "stages/\(stageEntry)/\(stageEntry).def"
     }
     
-    private static func createBackup(of url: URL) -> URL? {
+    static func createBackup(of url: URL) -> URL? {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyyMMdd-HHmmss"
         let timestamp = formatter.string(from: Date())

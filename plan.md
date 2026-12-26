@@ -154,7 +154,7 @@ All alpha tasks complete!
 | ├─ Background indexing | 📋 Todo |
 | └─ Memory management | 📋 Todo |
 | **Backup & Restore** | 📋 Todo |
-| ├─ Auto-backup select.def | 🚧 Collection activation only; other edits are not backed up |
+| ├─ Auto-backup select.def | ✅ On collection activation, and before the first edit in each app session |
 | ├─ Backup collections | 📋 Todo |
 | └─ Restore from backup | 📋 Todo |
 | Export/share curated sets | 📋 Todo |

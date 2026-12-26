@@ -123,6 +123,18 @@ class CollectionStore: ObservableObject {
     
     /// Set a collection as active (generates select.def)
     func setActive(_ collection: Collection) {
+        // The default roster is edited in place while it's active, so there is
+        // nothing to generate. Rewriting it would discard the user's own changes.
+        if collection.isDefault && activeCollectionId == collection.id { return }
+        
+        markActive(collection)
+        
+        // Notify that we need to generate select.def
+        NotificationCenter.default.post(name: .collectionActivated, object: collection)
+    }
+    
+    /// Record a collection as active without touching select.def
+    private func markActive(_ collection: Collection) {
         // Update all collections: mark this one as active, others as inactive
         for i in 0..<collections.count {
             let wasActive = collections[i].isActive
@@ -136,9 +148,6 @@ class CollectionStore: ObservableObject {
         
         activeCollectionId = collection.id
         UserDefaults.standard.set(collection.id.uuidString, forKey: activeCollectionKey)
-        
-        // Notify that we need to generate select.def
-        NotificationCenter.default.post(name: .collectionActivated, object: collection)
     }
     
     // MARK: - Characters
@@ -318,9 +327,9 @@ class CollectionStore: ObservableObject {
             collections.insert(defaultCollection, at: 0)
             save(defaultCollection)
             
-            // Set as active if nothing is active
+            // Set as active if nothing is active, leaving the existing select.def alone
             if activeCollectionId == nil {
-                setActive(defaultCollection)
+                markActive(defaultCollection)
             }
         }
     }

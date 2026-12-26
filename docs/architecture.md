@@ -32,7 +32,8 @@ The IKEMEN GO folder is the source of truth. The database is a cache that can be
 | `ContentInstaller` | Extracts archives, detects the content type, copies files into place |
 | `FullgameImporter` | Imports a whole game folder as a collection (opt-in) |
 | `ContentManager` | Facade over install, select.def and folder naming |
-| `SelectDefManager` | Edits single entries in `data/select.def` |
+| `SelectDefManager` | Edits single entries in `data/select.def`, after a backup once per app session |
+| `SelectDefDocument` | Parses select.def and writes it back with comments, options and encoding intact |
 | `SelectDefGenerator` | Rewrites `data/select.def` from a collection, after a backup |
 | `CollectionStore` | Collections, stored as JSON in `~/Library/Application Support/IKEMEN Lab/collections/` |
 | `SmartCollectionEvaluator` | Fills smart collections from their rules |
@@ -48,7 +49,7 @@ The IKEMEN GO folder is the source of truth. The database is a cache that can be
 2. `ContentInstaller` extracts the archive and picks a type: screenpack, character or stage. Lifebars, sound packs and storyboards have no install path of their own yet.
 3. Files are copied to `chars/`, `stages/` or `data/`.
 4. Characters and stages are added to `data/select.def` and indexed in `MetadataStore`.
-5. `IkemenBridge` reloads the library. While the default "All Characters" collection is active, each reload also rewrites `data/select.def` from it.
+5. `IkemenBridge` reloads the library. Reloading never changes `data/select.def`. Only activating a collection regenerates it.
 
 ## Build and CI
 

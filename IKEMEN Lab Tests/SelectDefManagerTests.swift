@@ -105,7 +105,7 @@ final class SelectDefManagerTests: XCTestCase {
         """)
 
         let order = SelectDefManager.shared.readCharacterOrder(from: workingDir)
-        XCTAssertEqual(order, ["kfm", "chars", "Ken"])
+        XCTAssertEqual(order, ["kfm", "Ryu", "Ken"])
     }
 
     func testReadCharacterOrderReturnsEmptyForMissingFile() {
@@ -340,6 +340,156 @@ final class SelectDefManagerTests: XCTestCase {
         XCTAssertFalse(modified, "Already-commented entry should not be re-disabled")
     }
 
+    // MARK: - Exact matching
+    
+    func testDisableCharacterLeavesSimilarNamesAlone() throws {
+        let character = try makeCharacter(folder: "Ken")
+        writeSelectDef("[Characters]\nKenMasters\nKen_2/Ken.def\nKen\n; Ken is my favourite\n")
+        
+        try SelectDefManager.shared.disableCharacter(character, in: workingDir)
+        XCTAssertEqual(readSelectDef(), "[Characters]\nKenMasters\nKen_2/Ken.def\n;Ken\n; Ken is my favourite\n")
+        
+        try SelectDefManager.shared.enableCharacter(character, in: workingDir)
+        XCTAssertEqual(readSelectDef(), "[Characters]\nKenMasters\nKen_2/Ken.def\nKen\n; Ken is my favourite\n")
+    }
+    
+    func testRemoveCharacterLeavesSimilarNamesAlone() throws {
+        let character = try makeCharacter(folder: "Ken")
+        writeSelectDef("[Characters]\nKenMasters\nchars/Ken/Ken.def, stages/Dojo.def\n;Ken\nRyu\n")
+        
+        try SelectDefManager.shared.removeCharacterFromSelectDef(character, in: workingDir)
+        XCTAssertEqual(readSelectDef(), "[Characters]\nKenMasters\nRyu\n")
+    }
+    
+    func testRemoveStageLeavesSimilarNamesAndCharacterStagesAlone() throws {
+        let stage = try makeStage(name: "Dojo")
+        writeSelectDef("[Characters]\nRyu, stages/Dojo.def\n[ExtraStages]\nstages/Dojo.def\nstages/Dojo.def2.def\n")
+        
+        try SelectDefManager.shared.removeStageFromSelectDef(stage, in: workingDir)
+        XCTAssertEqual(readSelectDef(), "[Characters]\nRyu, stages/Dojo.def\n[ExtraStages]\nstages/Dojo.def2.def\n")
+    }
+    
+    // MARK: - Preserving the user's file
+    
+    private let handEdited = """
+    ; My roster\r
+    [Characters] ; main\r
+    Ryu, stages/Dojo.def, music=sound/ryu.mp3, order=2\r
+    empty\r
+    slot = {\r
+      Ken,\r
+      Ken2,\r
+    }\r
+    Guile, unlock = (function() return {1} end)()\r
+    randomselect\r
+    \r
+    [ExtraStages]\r
+    stages/Dojo.def, order=1\r
+    [Options]\r
+    arcade.maxmatches = 3,1\r
+    [StoryMode]\r
+    name = arc1\r
+    """
+    
+    func testDisableAndEnableRestoresFileExactly() throws {
+        writeSelectDef(handEdited)
+        for folder in ["Ryu", "Ken", "Guile"] {
+            let character = try makeCharacter(folder: folder)
+            XCTAssertTrue(try SelectDefManager.shared.disableCharacter(character, in: workingDir), folder)
+            XCTAssertTrue(SelectDefManager.shared.isCharacterDisabled(character, in: workingDir), folder)
+            XCTAssertTrue(try SelectDefManager.shared.enableCharacter(character, in: workingDir), folder)
+        }
+        XCTAssertEqual(readSelectDef().replacingOccurrences(of: "  Ken,", with: "Ken,"),
+                       handEdited.replacingOccurrences(of: "  Ken,", with: "Ken,"))
+    }
+    
+    func testAddingContentOnlyInsertsLines() throws {
+        writeSelectDef(handEdited)
+        try SelectDefManager.shared.addCharacterToSelectDef("Akuma/Gouki.def", in: workingDir)
+        try SelectDefManager.shared.addStageToSelectDef("Temple", in: workingDir)
+        
+        let expected = handEdited
+            .replacingOccurrences(of: "; main\r\n", with: "; main\r\nAkuma/Gouki.def\r\n")
+            .replacingOccurrences(of: "[ExtraStages]\r\n", with: "[ExtraStages]\r\nstages/Temple.def\r\n")
+        XCTAssertEqual(readSelectDef(), expected)
+    }
+    
+    func testReorderKeepsOptionsSpacersAndSlotGroupsInPlace() throws {
+        writeSelectDef(handEdited)
+        try SelectDefManager.shared.reorderCharacters(["Guile", "Ken", "Ryu"], in: workingDir)
+        
+        XCTAssertEqual(SelectDefManager.shared.readCharacterOrder(from: workingDir), ["Guile", "Ken", "Ken2", "Ryu"])
+        XCTAssertTrue(readSelectDef().contains("Ryu, stages/Dojo.def, music=sound/ryu.mp3, order=2\r\nrandomselect"))
+    }
+    
+    func testEditsKeepShiftJISEncoding() throws {
+        let original = "; \u{30AD}\u{30E3}\u{30E9}\n[Characters]\nRyu\n"
+        try XCTUnwrap(original.data(using: .shiftJIS)).write(to: selectDefPath)
+        
+        try SelectDefManager.shared.addCharacterToSelectDef("Ken", in: workingDir)
+        
+        let expected = original.replacingOccurrences(of: "Ryu", with: "Ken\nRyu")
+        XCTAssertEqual(try Data(contentsOf: selectDefPath), expected.data(using: .shiftJIS))
+    }
+    
+    func testEditsKeepWindows1252Encoding() throws {
+        let original = "; Andr\u{E9}\n[Characters]\nRyu\n"
+        try XCTUnwrap(original.data(using: .windowsCP1252)).write(to: selectDefPath)
+        
+        try SelectDefManager.shared.addCharacterToSelectDef("Ken", in: workingDir)
+        
+        let expected = original.replacingOccurrences(of: "Ryu", with: "Ken\nRyu")
+        XCTAssertEqual(try Data(contentsOf: selectDefPath), expected.data(using: .windowsCP1252))
+    }
+    
+    func testAddCreatesMissingFileAndSection() throws {
+        try SelectDefManager.shared.addCharacterToSelectDef("Ken", in: workingDir)
+        XCTAssertEqual(SelectDefManager.shared.readCharacterOrder(from: workingDir), ["Ken"])
+        
+        writeSelectDef("[Characters]\nKen")
+        try SelectDefManager.shared.addStageToSelectDef("Dojo", in: workingDir)
+        XCTAssertEqual(readSelectDef(), "[Characters]\nKen\n\n[ExtraStages]\nstages/Dojo.def\n")
+    }
+    
+    func testReadsHeaderAfterByteOrderMark() {
+        writeSelectDef("\u{FEFF}[Characters]\nKen\n")
+        XCTAssertEqual(SelectDefManager.shared.readCharacterOrder(from: workingDir), ["Ken"])
+    }
+    
+    func testFirstEditInASessionBacksUpTheFile() throws {
+        writeSelectDef("[Characters]\nRyu\n")
+        try SelectDefManager.shared.addCharacterToSelectDef("Ken", in: workingDir)
+        try SelectDefManager.shared.addCharacterToSelectDef("Guile", in: workingDir)
+        
+        let backups = try FileManager.default.contentsOfDirectory(atPath: dataDir.path).filter { $0.contains("backup") }
+        XCTAssertEqual(backups.count, 1)
+        let backup = try String(contentsOf: dataDir.appendingPathComponent(XCTUnwrap(backups.first)), encoding: .utf8)
+        XCTAssertEqual(backup, "[Characters]\nRyu\n")
+    }
+    
+    // MARK: - Renaming
+    
+    func testRenameKeepsDefFileAndOptions() {
+        writeSelectDef("[Characters]\nIntro_2\nIntro_2/Kfm.def, order=3\nIntro_22\n[ExtraStages]\nstages/Intro_2/a.def\n")
+        SelectDefManager.shared.updateSelectDefEntry(from: "Intro_2", to: "Kfm", in: workingDir)
+        XCTAssertEqual(readSelectDef(), "[Characters]\nKfm/Intro_2.def\nKfm/Kfm.def, order=3\nIntro_22\n[ExtraStages]\nstages/Kfm/a.def\n")
+    }
+    
+    // MARK: - IKEMEN GO folder
+    
+    func testRecognizesEveryMacEngineName() throws {
+        XCTAssertFalse(AppSettings.isIkemenGOFolder(workingDir))
+        try FileManager.default.createDirectory(at: workingDir.appendingPathComponent("chars"), withIntermediateDirectories: true)
+        XCTAssertFalse(AppSettings.isIkemenGOFolder(workingDir))
+        
+        for engine in ["Ikemen_GO_MacOS", "Ikemen_GO_MacOSARM", "I.K.E.M.E.N-Go.app"] {
+            let url = workingDir.appendingPathComponent(engine)
+            try Data().write(to: url)
+            XCTAssertTrue(AppSettings.isIkemenGOFolder(workingDir), engine)
+            try FileManager.default.removeItem(at: url)
+        }
+    }
+    
     // MARK: - Edge cases
 
     func testReadCharacterOrderHandlesMalformedHeaders() {
