@@ -176,7 +176,7 @@ final class InstallTests: XCTestCase {
     
     #if os(macOS)
     func testOpensZipAnd7zWithTheirNamesMixedUp() throws {
-        for (format, name) in [("zip", "ken.rar"), ("7zip", "ryu.zip")] {
+        for (format, name) in [("zip", "Ken.rar"), ("7zip", "Ryu.zip")] {
             let character = String(name.dropLast(4))
             try addCharacter(character, in: "\(format)/\(character)")
             let tar = Process()
