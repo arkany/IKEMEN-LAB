@@ -54,6 +54,11 @@ public final class ContentInstaller {
         return nil
     }
     
+    /// Whether a file is an archive the app knows, going by its contents rather than its name
+    func isArchive(_ fileURL: URL) -> Bool {
+        detectArchiveFormat(from: fileURL) != nil
+    }
+    
     /// Install content from an archive file (zip, rar, 7z - auto-detects character or stage)
     public func installContent(from archiveURL: URL, to workingDir: URL, overwrite: Bool = false) throws -> String {
         let tempDir = fileManager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
