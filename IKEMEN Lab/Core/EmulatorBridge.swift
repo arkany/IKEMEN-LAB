@@ -204,6 +204,8 @@ class IkemenBridge: ObservableObject {
     // MARK: - Engine Discovery
     
     private func findEngine() {
+        // Tests bring their own game folders
+        if AppSettings.isRunningTests { return }
         
         // Use the folder the user chose, if it's still there
         if AppSettings.shared.hasValidIkemenGOInstallation, let savedPath = AppSettings.shared.ikemenGOPath {

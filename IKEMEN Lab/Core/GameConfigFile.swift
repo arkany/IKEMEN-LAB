@@ -79,11 +79,11 @@ struct GameConfigFile {
         return lines[..<index].last { Self.sectionName($0) != nil }.flatMap { Self.sectionName($0) }
     }
     
-    /// The comment after a value, without its semicolon
+    /// The comment after a value: everything behind the semicolon, spaces included
     func comment(_ key: String, in section: String?) -> String? {
         guard let index = indices(of: key, in: section).last else { return nil }
         let comment = parts(of: lines[index]).comment
-        return comment.isEmpty ? nil : decoded(Self.trim(String(comment.dropFirst())))
+        return comment.isEmpty ? nil : decoded(comment.dropFirst().trimmingCharacters(in: .newlines))
     }
     
     private func parts(of line: String) -> (key: String, value: String, comment: String) {
@@ -108,9 +108,16 @@ struct GameConfigFile {
         guard indices.isEmpty else {
             for index in indices {
                 let hasReturn = lines[index].hasSuffix("\r")
-                let parts = parts(of: lines[index])
-                let kept = newComment ?? parts.comment.trimmingCharacters(in: .newlines)
-                lines[index] = "\(parts.key) \(value)" + (kept.isEmpty ? "" : " " + kept) + (hasReturn ? "\r" : "")
+                let parts = parts(of: lines[index].trimmingCharacters(in: .newlines))
+                let kept = newComment ?? parts.comment
+                
+                // Keep the spaces around the value, which often line up with other lines
+                let isEmpty = Self.trim(parts.value).isEmpty
+                let before = isEmpty ? " " : String(parts.value.prefix { $0 == " " || $0 == "\t" })
+                let after = isEmpty ? "" : String(parts.value.reversed().prefix { $0 == " " || $0 == "\t" }.reversed())
+                lines[index] = parts.key + before + value
+                    + (kept.isEmpty ? "" : (after.isEmpty ? " " : after) + kept)
+                    + (hasReturn ? "\r" : "")
             }
             return
         }

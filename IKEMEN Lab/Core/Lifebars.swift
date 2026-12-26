@@ -59,8 +59,11 @@ struct LifebarInfo: Identifiable, Hashable {
         self.defFile = defFile
         self.path = path
         
-        let folder = defFile.deletingLastPathComponent().lastPathComponent
-        let folderName = folder.lowercased() == "data" ? "Standard" : folder.replacingOccurrences(of: "_", with: " ")
+        // Packs often keep them in a folder like "fonts", so go by the first one with a real name
+        let partFolders = ["fight", "font", "fonts", "lifebar", "lifebars"]
+        let folders = path.split(separator: "/").dropFirst().dropLast().map(String.init)
+        let folderName = (folders.last { !partFolders.contains($0.lowercased()) } ?? folders.last ?? "Standard")
+            .replacingOccurrences(of: "_", with: " ")
         let info = DEFParser.parse(url: defFile)
         
         // Most sets are edits of the stock one and keep its name, which tells nobody anything
@@ -143,7 +146,7 @@ enum Lifebars {
     /// Whether the active screenpack shows other lifebars than its own
     static func isCustomized(in root: URL) -> Bool {
         guard let config = try? GameConfigFile(contentsOf: ActiveScreenpack.systemDef(in: root)) else { return false }
-        return original(in: config) != nil
+        return change(in: config) != nil
     }
     
     // MARK: - Switching
@@ -158,30 +161,33 @@ enum Lifebars {
             throw IkemenError.contentNotFound(ActiveScreenpack.path(in: root))
         }
         var config = try GameConfigFile(contentsOf: systemDef)
-        let original = original(in: config)
+        let change = change(in: config)
         
         if let path = path {
             guard FileManager.default.fileExists(atPath: root.appendingPathComponent(path).path) else {
                 throw IkemenError.contentNotFound(path)
             }
             let reference = relativePath(to: path, from: ActiveScreenpack.path(in: root))
-            let own = original ?? config.value(key, in: section) ?? "fight.def"
+            let own = change?.original ?? config.value(key, in: section) ?? "fight.def"
+            let comment = change == nil ? config.comment(key, in: section) ?? "" : change?.comment ?? ""
             if reference.lowercased() == own.lowercased() {
-                guard original != nil else { return }
-                try config.set(key, to: own, in: section, comment: "")
+                guard change != nil else { return }
+                try config.set(key, to: own, in: section, comment: comment)
             } else {
-                try config.set(key, to: reference, in: section, comment: " " + note + own)
+                try config.set(key, to: reference, in: section, comment: " " + note + own + (comment.isEmpty ? "" : " ;" + comment))
             }
         } else {
-            guard let original = original else { return }
-            try config.set(key, to: original, in: section, comment: "")
+            guard let change = change else { return }
+            try config.set(key, to: change.original, in: section, comment: change.comment)
         }
         try config.write(to: systemDef)
     }
     
-    private static func original(in config: GameConfigFile) -> String? {
-        guard let comment = config.comment(key, in: section), comment.hasPrefix(note) else { return nil }
-        return String(comment.dropFirst(note.count))
+    /// What the line said before this app changed it, or nil if it didn't
+    private static func change(in config: GameConfigFile) -> (original: String, comment: String)? {
+        guard let text = config.comment(key, in: section)?.drop(while: { $0 == " " }), text.hasPrefix(note) else { return nil }
+        let parts = text.dropFirst(note.count).split(separator: ";", maxSplits: 1, omittingEmptySubsequences: false)
+        return (parts[0].trimmingCharacters(in: .whitespaces), parts.count > 1 ? String(parts[1]) : "")
     }
     
     /// Path from the folder of one file to another, both given relative to the game folder

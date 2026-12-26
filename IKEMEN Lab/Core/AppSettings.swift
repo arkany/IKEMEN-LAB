@@ -16,7 +16,14 @@ public final class AppSettings {
     
     public static let shared = AppSettings()
     
-    private let defaults = UserDefaults.standard
+    /// Tests get settings and collections of their own, so they can't touch the person's
+    static let isRunningTests = NSClassFromString("XCTestCase") != nil
+    
+    static let store: UserDefaults = isRunningTests
+        ? UserDefaults(suiteName: "com.ikemenlab.tests") ?? .standard
+        : .standard
+    
+    private let defaults = AppSettings.store
     
     private init() {
         registerDefaults()

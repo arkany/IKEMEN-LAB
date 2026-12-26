@@ -234,12 +234,26 @@ final class InstallTests: XCTestCase {
         try Lifebars.activate(all[0].path, in: game)
         XCTAssertTrue(Lifebars.isActive(all[0], in: game))
         XCTAssertTrue(Lifebars.isCustomized(in: game))
-        XCTAssertTrue(try read("game/data/system.def").contains("fight = Neon_Bars/fight.def ; IKEMEN Lab, was: fight.def\n"))
+        XCTAssertTrue(try read("game/data/system.def").contains("fight = Neon_Bars/fight.def ; IKEMEN Lab, was: fight.def ; stock\n"))
         
         try Lifebars.activate(nil, in: game)
         XCTAssertTrue(Lifebars.isActive(all[1], in: game))
         XCTAssertFalse(Lifebars.isCustomized(in: game))
-        XCTAssertTrue(try read("game/data/system.def").contains("fight = fight.def\nspr = system.sff"))
+        XCTAssertTrue(try read("game/data/system.def").contains("fight = fight.def ; stock\nspr = system.sff"))
+    }
+    
+    func testSwitchingLifebarsBackLeavesTheFileAsItWas() throws {
+        let original = "[Files]\r\nspr   = system.sff\r\nfight =  fight.def     ;Fight definition filename\r\nsnd = a.snd\r\n"
+        try write(original, to: "game/data/system.def")
+        for path in ["data/fight.def", "data/MMMBE/fonts/fight.def", "data/Neon/fight.def"] { try write(fightDef, to: "game/" + path) }
+        XCTAssertEqual(Lifebars.installed(in: game).map(\.name).sorted(), ["MMMBE", "Neon", "Standard"])
+        
+        try Lifebars.activate("data/Neon/fight.def", in: game)
+        try Lifebars.activate("data/MMMBE/fonts/fight.def", in: game)
+        XCTAssertTrue(try read("game/data/system.def").contains("MMMBE/fonts/fight.def"))
+        try Lifebars.activate(nil, in: game)
+        
+        XCTAssertEqual(try read("game/data/system.def"), original)
     }
     
     func testLifebarsFollowTheActiveScreenpack() throws {

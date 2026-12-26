@@ -24,8 +24,10 @@ class CollectionStore: ObservableObject {
     
     private init() {
         // ~/Library/Application Support/IKEMEN Lab/collections/
-        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        collectionsDirectory = appSupport.appendingPathComponent("IKEMEN Lab/collections", isDirectory: true)
+        let base = AppSettings.isRunningTests
+            ? FileManager.default.temporaryDirectory.appendingPathComponent("IKEMEN Lab Tests \(UUID().uuidString)")
+            : FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        collectionsDirectory = base.appendingPathComponent("IKEMEN Lab/collections", isDirectory: true)
         
         // Create directory if needed
         try? FileManager.default.createDirectory(at: collectionsDirectory, withIntermediateDirectories: true)
@@ -147,7 +149,7 @@ class CollectionStore: ObservableObject {
         }
         
         activeCollectionId = collection.id
-        UserDefaults.standard.set(collection.id.uuidString, forKey: activeCollectionKey)
+        AppSettings.store.set(collection.id.uuidString, forKey: activeCollectionKey)
     }
     
     // MARK: - Characters
@@ -240,7 +242,8 @@ class CollectionStore: ObservableObject {
     
     /// Refresh a specific smart collection
     private func refreshSmartCollection(_ collection: Collection) {
-        guard collection.isSmartCollection else { return }
+        // Without the library's database, no rule matches anything
+        guard collection.isSmartCollection, MetadataStore.shared.isInitialized else { return }
         
         let result = evaluator.evaluate(collection)
         
@@ -304,7 +307,7 @@ class CollectionStore: ObservableObject {
     }
     
     private func loadActiveCollectionId() {
-        if let idString = UserDefaults.standard.string(forKey: activeCollectionKey),
+        if let idString = AppSettings.store.string(forKey: activeCollectionKey),
            let id = UUID(uuidString: idString) {
             activeCollectionId = id
         }

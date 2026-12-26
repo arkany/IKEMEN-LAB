@@ -32,6 +32,12 @@ final class LibrarySyncTests: XCTestCase {
         try store.sync(characters: characters, stages: [], in: root)
     }
     
+    func testTestsKeepAwayFromThePersonsSettings() {
+        XCTAssertTrue(AppSettings.isRunningTests)
+        XCTAssertFalse(AppSettings.store === UserDefaults.standard)
+        XCTAssertEqual(CollectionStore.shared.collections.filter(\.isSmartCollection).count, 0)
+    }
+    
     func testCharacterAddedByHandCanBeTagged() throws {
         XCTAssertTrue(try sync(addCharacter("Ryu", name: "Ryu")).isEmpty)
         try store.assignCustomTag("Favorite", to: ["Ryu"])
