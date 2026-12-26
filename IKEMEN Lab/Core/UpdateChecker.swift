@@ -151,7 +151,7 @@ final class UpdateChecker {
         }
         
         Task {
-            await performCheck(showUpToDateMessage: false)
+            await performSilentCheck()
         }
     }
     
@@ -262,26 +262,18 @@ final class UpdateChecker {
         return false
     }
     
+    /// Check without interrupting unless there is something new.
+    /// Checking from the menu still offers a skipped version.
     @MainActor
-    private func performCheck(showUpToDateMessage: Bool) async {
+    private func performSilentCheck() async {
         let result = await checkForUpdates()
         
         // Record check time
         UserDefaults.standard.set(Date(), forKey: Keys.lastCheckDate)
         
-        switch result {
-        case .updateAvailable(let release):
+        if case .updateAvailable(let release) = result,
+           release.version != UserDefaults.standard.string(forKey: Keys.skippedVersion) {
             showUpdateAlert(for: release)
-            
-        case .upToDate:
-            if showUpToDateMessage {
-                showUpToDateAlert()
-            }
-            
-        case .error(let error):
-            if showUpToDateMessage {
-                showErrorAlert(error)
-            }
         }
     }
     

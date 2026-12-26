@@ -65,6 +65,8 @@ class CollectionEditorView: NSView {
     private var addCharactersButton: NSButton!
     private var rosterCollectionView: NSCollectionView!
     private var rosterContainerView: NSView!
+    private lazy var emptyRosterLabel = makeEmptyLabel("No characters yet", in: rosterContainerView)
+    private lazy var emptyStagesLabel = makeEmptyLabel("No stages yet", in: stagesContainerView)
     private var rosterHeightConstraint: NSLayoutConstraint?
     
     // Stages Section
@@ -640,7 +642,7 @@ class CollectionEditorView: NSView {
     
     private func setupLifebarsSection() {
         // Section header
-        let lifebarsHeaderLabel = NSTextField(labelWithString: "LIFE BARS")
+        let lifebarsHeaderLabel = NSTextField(labelWithString: "LIFEBARS")
         lifebarsHeaderLabel.translatesAutoresizingMaskIntoConstraints = false
         lifebarsHeaderLabel.font = DesignFonts.label(size: 11)
         lifebarsHeaderLabel.textColor = DesignColors.textTertiary
@@ -681,7 +683,7 @@ class CollectionEditorView: NSView {
         lifebarsView.addSubview(lifebarsLabel)
         
         // Description label
-        lifebarsDescLabel = NSTextField(labelWithString: "Standard 2-Player")
+        lifebarsDescLabel = NSTextField(labelWithString: "Included with the screenpack")
         lifebarsDescLabel.translatesAutoresizingMaskIntoConstraints = false
         lifebarsDescLabel.font = DesignFonts.caption(size: 12)
         lifebarsDescLabel.textColor = DesignColors.textTertiary
@@ -816,6 +818,14 @@ class CollectionEditorView: NSView {
             }
             .store(in: &cancellables)
         
+        // Names of screenpacks and lifebars come from the library
+        NotificationCenter.default.publisher(for: .libraryLoaded)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.refreshIfNeeded()
+            }
+            .store(in: &cancellables)
+        
         CollectionStore.shared.$activeCollectionId
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
@@ -857,24 +867,28 @@ class CollectionEditorView: NSView {
         stagesCountLabel.stringValue = "(\(displayStages.count))"
         
         // Screenpack
-        if let screenpackPath = collection.screenpackPath {
-            let name = URL(fileURLWithPath: screenpackPath).lastPathComponent
-            screenpackLabel.stringValue = name
-            screenpackDescLabel.stringValue = "Custom configuration"
+        let bridge = IkemenBridge.shared
+        if let path = collection.screenpackPath, !path.isEmpty {
+            let screenpack = bridge.screenpacks.first { $0.collectionPath == path }
+            screenpackLabel.stringValue = screenpack?.name ?? URL(fileURLWithPath: path).lastPathComponent
+            screenpackDescLabel.stringValue = screenpack?.resolutionString ?? "Not found in your game folder"
         } else {
             screenpackLabel.stringValue = "Default"
-            screenpackDescLabel.stringValue = "Default configuration"
+            screenpackDescLabel.stringValue = "Same as the main roster"
         }
         
         // Lifebars
-        if let lifebarsPath = collection.lifebarsPath {
-            let name = URL(fileURLWithPath: lifebarsPath).lastPathComponent
-            lifebarsLabel.stringValue = name
-            lifebarsDescLabel.stringValue = "Custom lifebars"
+        if let path = collection.lifebarsPath, !path.isEmpty {
+            let lifebars = bridge.lifebars.first { $0.collectionPath == path }
+            lifebarsLabel.stringValue = lifebars?.name ?? path
+            lifebarsDescLabel.stringValue = lifebars == nil ? "Not found in your game folder" : path
         } else {
             lifebarsLabel.stringValue = "Default"
-            lifebarsDescLabel.stringValue = "Standard 2-Player"
+            lifebarsDescLabel.stringValue = "Included with the screenpack"
         }
+        
+        emptyRosterLabel.isHidden = !displayCharacters.isEmpty
+        emptyStagesLabel.isHidden = !displayStages.isEmpty
         
         // For smart collections, hide the add buttons since content is dynamic
         let isSmartCollection = collection.isSmartCollection
@@ -889,6 +903,19 @@ class CollectionEditorView: NSView {
         
         // Update scroll view heights based on content
         updateCollectionViewHeights()
+    }
+    
+    private func makeEmptyLabel(_ text: String, in container: NSView) -> NSTextField {
+        let label = NSTextField(labelWithString: text)
+        label.translatesAutoresizingMaskIntoConstraints = false
+        label.font = DesignFonts.body(size: 13)
+        label.textColor = DesignColors.textTertiary
+        container.addSubview(label)
+        NSLayoutConstraint.activate([
+            label.centerXAnchor.constraint(equalTo: container.centerXAnchor),
+            label.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+        ])
+        return label
     }
     
     private func updateCollectionViewHeights() {
@@ -1718,20 +1745,8 @@ class StageEntryItem: NSCollectionViewItem {
         let normalizedFolder = folder.lowercased().hasSuffix(".def")
             ? String(folder.dropLast(4))
             : folder
-        let needle = normalizedFolder.lowercased()
 
-        // Look up stage info, trying several keys because stored folder strings
-        // can be the DEF id (loose stages), the parent folder name (subfolder
-        // stages), or even the raw .def filename. Match against stage.id,
-        // stage.name, and the .def filename minus extension so all variants
-        // resolve to the same StageInfo.
-        let stageInfo = IkemenBridge.shared.stages.first(where: { stage in
-            if stage.id.lowercased() == needle { return true }
-            if stage.name.lowercased() == needle { return true }
-            let defBase = stage.defFile.deletingPathExtension().lastPathComponent.lowercased()
-            if defBase == needle { return true }
-            return false
-        })
+        let stageInfo = IkemenBridge.shared.stages.first { $0.matches(collectionEntry: folder) }
 
         nameLabel.stringValue = stageInfo?.name ?? normalizedFolder
 

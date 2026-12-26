@@ -37,8 +37,6 @@ struct SelectDefDocument {
         }
     }
     
-    private static let encodings: [String.Encoding] = [.utf8, .windowsCP1252, .shiftJIS, .isoLatin1]
-    
     /// Entries that fill a slot without naming a character
     private static let placeholders: Set<String> = ["empty", "random", "randomselect"]
     
@@ -54,13 +52,10 @@ struct SelectDefDocument {
     
     init(contentsOf url: URL) throws {
         let data = try Data(contentsOf: url)
-        for encoding in Self.encodings {
-            if let text = String(data: data, encoding: encoding) {
-                self.init(text: text, encoding: encoding)
-                return
-            }
+        guard let (text, encoding) = GameText.decode(data) else {
+            throw CocoaError(.fileReadInapplicableStringEncoding)
         }
-        throw CocoaError(.fileReadInapplicableStringEncoding)
+        self.init(text: text, encoding: encoding)
     }
     
     var text: String {
@@ -168,6 +163,24 @@ struct SelectDefDocument {
             end = line.index(before: end)
         }
         return start < end ? start..<end : nil
+    }
+    
+    /// Text of an entry's line as it reads when enabled, including its options
+    func enabledText(of entry: Entry) -> String {
+        String(lines[entry.lineIndex].text.drop { $0.isWhitespace || $0 == ";" })
+    }
+    
+    /// Everything outside the character and stage lists, such as [Options], with its headers
+    var otherSections: String {
+        var result = ""
+        var isKept = false
+        for line in lines {
+            if let name = Self.sectionName(of: line.text) {
+                isKept = name != Self.charactersSection && name != Self.stagesSection
+            }
+            if isKept { result += line.text + "\n" }
+        }
+        return result.trimmingCharacters(in: .newlines)
     }
     
     // MARK: - Editing

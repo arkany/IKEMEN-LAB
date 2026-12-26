@@ -1,5 +1,13 @@
 import Foundation
 
+/// Import mode determines how IKEMEN Lab interacts with existing content
+public enum ImportMode: String, Codable {
+    /// Full automation: normalize names, organize folders, manage select.def
+    case freshStart = "freshStart"
+    /// Read-only indexing; all modifications are opt-in and reversible
+    case existingSetup = "existingSetup"
+}
+
 /// Centralized app settings using UserDefaults
 /// Provides type-safe access to all MacMugen preferences
 public final class AppSettings {
@@ -8,7 +16,14 @@ public final class AppSettings {
     
     public static let shared = AppSettings()
     
-    private let defaults = UserDefaults.standard
+    /// Tests get settings and collections of their own, so they can't touch the person's
+    static let isRunningTests = NSClassFromString("XCTestCase") != nil
+    
+    static let store: UserDefaults = isRunningTests
+        ? UserDefaults(suiteName: "com.ikemenlab.tests") ?? .standard
+        : .standard
+    
+    private let defaults = AppSettings.store
     
     private init() {
         registerDefaults()

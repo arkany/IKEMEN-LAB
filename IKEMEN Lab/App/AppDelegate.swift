@@ -1,30 +1,9 @@
 import Cocoa
 
-// MARK: - URL Scheme Payload Models
-
-/// Payload structure from browser extension
-struct InstallPayload: Codable {
-    let downloadUrl: String?
-    let fileData: String?  // Base64-encoded file data
-    let fileName: String?
-    let metadata: InstallMetadata
-}
-
-/// Metadata scraped from web page
-struct InstallMetadata: Codable {
-    let name: String?
-    let author: String?
-    let version: String?
-    let description: String?
-    let tags: [String]?
-    let sourceUrl: String
-    let scrapedAt: String  // ISO 8601 date string
-}
-
 // MARK: - AppDelegate
 
 @main
-class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
+class AppDelegate: NSObject, NSApplicationDelegate {
     
     private var gameWindowController: GameWindowController?
     private var aboutWindowController: AboutWindowController?
@@ -36,11 +15,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         
         // Check for updates in background (respects 24-hour interval)
         UpdateChecker.shared.checkOnLaunchIfNeeded()
-    }
-    
-    func applicationWillTerminate(_ notification: Notification) {
-        // Clean up emulator resources
-        gameWindowController?.stopEmulation()
     }
     
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -177,52 +151,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     
     /// Install downloaded content and store scraped metadata
     private func installDownloadedContent(at fileURL: URL, metadata: InstallMetadata) {
-        guard let workingDir = IkemenBridge.shared.workingDirectory else {
-            DispatchQueue.main.async { [weak self] in
-                self?.showError("Working directory not set. Please configure IKEMEN GO path in Settings.")
-            }
-            return
-        }
-        
-        do {
-            // Install the content using ContentManager
-            let result = try ContentManager.shared.installContent(from: fileURL, to: workingDir, overwrite: false)
-            
-            // Extract character ID from result
-            let isCharacter = result.contains("character:")
-            
-            if isCharacter {
-                // Get the most recently installed character from database
-                // This is more reliable than trying to parse the folder name
-                if let recentCharacters = try? MetadataStore.shared.allCharacters(),
-                   let newestCharacter = recentCharacters.sorted(by: { $0.installedAt > $1.installedAt }).first {
-                    
-                    // Store scraped metadata linked to the actual character ID
-                    let scrapedMetadata = ScrapedMetadata(
-                        characterId: newestCharacter.id,
-                        name: metadata.name,
-                        author: metadata.author,
-                        version: metadata.version,
-                        description: metadata.description,
-                        tags: metadata.tags,
-                        sourceUrl: metadata.sourceUrl,
-                        scrapedAt: Date()
-                    )
-                    
-                    try? MetadataStore.shared.storeScrapedMetadata(scrapedMetadata)
-                }
-            }
-            
-            DispatchQueue.main.async { [weak self] in
-                self?.showSuccess(result)
-                // Post notification to refresh content views
-                NotificationCenter.default.post(name: .contentChanged, object: nil)
-            }
-        } catch {
-            DispatchQueue.main.async { [weak self] in
-                self?.showError("Installation failed: \(error.localizedDescription)")
-            }
-        }
+        gameWindowController?.installDownload(fileURL, metadata: metadata)
     }
     
     /// Show error alert
@@ -235,15 +164,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         alert.runModal()
     }
     
-    /// Show success notification
-    private func showSuccess(_ message: String) {
-        let notification = NSUserNotification()
-        notification.title = "IKEMEN Lab"
-        notification.informativeText = message
-        notification.soundName = NSUserNotificationDefaultSoundName
-        NSUserNotificationCenter.default.deliver(notification)
-    }
-    
     // MARK: - Window Setup
     
     private func setupMainWindow() {
@@ -254,29 +174,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
     
     // MARK: - Menu Actions
-    
-    @IBAction func openDocument(_ sender: Any?) {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.zip, .data]
-        panel.allowsMultipleSelection = false
-        panel.canChooseDirectories = false
-        panel.message = "Select a game file to play"
-        panel.prompt = "Open"
-        
-        panel.begin { [weak self] response in
-            if response == .OK, let url = panel.url {
-                self?.gameWindowController?.loadGame(at: url)
-            }
-        }
-    }
-    
-    @IBAction func togglePause(_ sender: Any?) {
-        gameWindowController?.togglePause()
-    }
-    
-    @IBAction func resetGame(_ sender: Any?) {
-        gameWindowController?.resetGame()
-    }
     
     @IBAction func toggleFullScreen(_ sender: Any?) {
         gameWindowController?.window?.toggleFullScreen(sender)
@@ -296,24 +193,5 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             aboutWindowController = AboutWindowController()
         }
         aboutWindowController?.showAboutWindow()
-    }
-    
-    // MARK: - Menu Validation
-    
-    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        guard let action = menuItem.action else { return true }
-        
-        switch action {
-        case #selector(togglePause(_:)):
-            let isPaused = gameWindowController?.isPaused ?? false
-            menuItem.title = isPaused ? "Resume" : "Pause"
-            return gameWindowController?.isGameLoaded ?? false
-            
-        case #selector(resetGame(_:)):
-            return gameWindowController?.isGameLoaded ?? false
-            
-        default:
-            return true
-        }
     }
 }

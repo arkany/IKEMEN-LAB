@@ -100,7 +100,7 @@ class DashboardDropZone: NSView, ThemeApplicable {
         addSubview(label)
         
         // Sub-label
-        subLabel = NSTextField(labelWithString: "Drag and drop .zip, .rar, or .def files here to automatically\ninstall characters or stages.")
+        subLabel = NSTextField(labelWithString: "Drag and drop archives or folders here to install characters,\nstages, screenpacks or lifebars.")
         subLabel.translatesAutoresizingMaskIntoConstraints = false
         subLabel.font = DesignFonts.caption(size: 12)
         tagThemeLabel(subLabel, role: .tertiary)
@@ -287,14 +287,14 @@ class DashboardDropZone: NSView, ThemeApplicable {
     }
     
     private func isValidFile(_ url: URL) -> Bool {
-        let validExtensions = ["zip", "rar", "7z"]
         var isDirectory: ObjCBool = false
         
         if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) {
             if isDirectory.boolValue {
                 return true
             }
-            return validExtensions.contains(url.pathExtension.lowercased())
+            // Go by contents, since downloads often have the wrong extension
+            return ContentInstaller.shared.isArchive(url)
         }
         return false
     }

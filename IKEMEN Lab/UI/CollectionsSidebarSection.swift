@@ -129,6 +129,9 @@ class CollectionsSidebarSection: NSView {
         collectionsStack.addArrangedSubview(newButton)
         
         updateActiveIndicators()
+        for button in collectionButtons.values {
+            updateButtonAppearance(button, isHovered: false)
+        }
     }
     
     // MARK: - Create Collection Button
@@ -186,13 +189,9 @@ class CollectionsSidebarSection: NSView {
         nameLabel.textColor = DesignColors.textSecondary
         nameLabel.lineBreakMode = .byTruncatingTail
         nameLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        nameLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        button.toolTip = collection.name
         stack.addArrangedSubview(nameLabel)
-        
-        // Spacer
-        let spacer = NSView()
-        spacer.translatesAutoresizingMaskIntoConstraints = false
-        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        stack.addArrangedSubview(spacer)
         
         // Count badge - evaluate smart collections dynamically
         let itemCount: Int
@@ -211,16 +210,6 @@ class CollectionsSidebarSection: NSView {
         countLabel.alignment = .right
         countLabel.setContentHuggingPriority(.required, for: .horizontal)
         stack.addArrangedSubview(countLabel)
-        
-        // Default indicator (checkmark for default collection)
-        if collection.isDefault {
-            let checkmark = NSImageView()
-            checkmark.translatesAutoresizingMaskIntoConstraints = false
-            checkmark.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: "Default")
-            checkmark.contentTintColor = DesignColors.textDisabled
-            checkmark.symbolConfiguration = .init(pointSize: 10, weight: .medium)
-            stack.addArrangedSubview(checkmark)
-        }
         
         container.addSubview(stack)
         

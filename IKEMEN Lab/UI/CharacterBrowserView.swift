@@ -2502,13 +2502,8 @@ class CharacterListItem: NSCollectionViewItem {
             }
         }
         
-        // Check for AI in CMD file
-        if let cmdFile = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
-            .first(where: { $0.pathExtension.lowercased() == "cmd" }),
-           let cmdContent = try? String(contentsOf: cmdFile, encoding: .utf8) {
-            if cmdContent.lowercased().contains("[state -1") || cmdContent.lowercased().contains("ai.") {
-                tags.append("AI")
-            }
+        if LibrarySync.hasAI(character.defFile) {
+            tags.append("AI")
         }
         
         // Return all tags joined, or empty string

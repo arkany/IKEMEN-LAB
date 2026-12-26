@@ -24,15 +24,17 @@ class CollectionStore: ObservableObject {
     
     private init() {
         // ~/Library/Application Support/IKEMEN Lab/collections/
-        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        collectionsDirectory = appSupport.appendingPathComponent("IKEMEN Lab/collections", isDirectory: true)
+        let base = AppSettings.isRunningTests
+            ? FileManager.default.temporaryDirectory.appendingPathComponent("IKEMEN Lab Tests \(UUID().uuidString)")
+            : FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        collectionsDirectory = base.appendingPathComponent("IKEMEN Lab/collections", isDirectory: true)
         
         // Create directory if needed
         try? FileManager.default.createDirectory(at: collectionsDirectory, withIntermediateDirectories: true)
         
         // Load collections
-        loadCollections()
         loadActiveCollectionId()
+        loadCollections()
         
         // Ensure default collection exists
         ensureDefaultCollection()
@@ -80,11 +82,10 @@ class CollectionStore: ObservableObject {
     }
     
     /// Delete a collection (cannot delete default)
-    /// Also removes any fonts and sounds owned by this collection
+    /// Also moves fonts and sounds that only this collection uses to the Trash
     func delete(_ collection: Collection) {
         guard !collection.isDefault else { return }
         
-        // Delete associated fonts and sounds from the filesystem
         deleteAssociatedAssets(for: collection)
         
         collections.removeAll { $0.id == collection.id }
@@ -100,24 +101,18 @@ class CollectionStore: ObservableObject {
         }
     }
     
-    /// Delete fonts and sounds associated with a collection
+    /// Move a collection's fonts and sounds to the Trash, except those another collection uses
     private func deleteAssociatedAssets(for collection: Collection) {
         guard let workingDir = AppSettings.shared.ikemenGOPath else { return }
         
-        let fileManager = FileManager.default
-        let fontDir = workingDir.appendingPathComponent("font")
-        let soundDir = workingDir.appendingPathComponent("sound")
-        
-        // Delete fonts owned by this collection
-        for fontFile in collection.fonts {
-            let fontPath = fontDir.appendingPathComponent(fontFile)
-            try? fileManager.removeItem(at: fontPath)
-        }
-        
-        // Delete sounds owned by this collection
-        for soundFile in collection.sounds {
-            let soundPath = soundDir.appendingPathComponent(soundFile)
-            try? fileManager.removeItem(at: soundPath)
+        let others = collections.filter { $0.id != collection.id }
+        let fonts = Set(collection.fonts).subtracting(others.flatMap(\.fonts)).map { "font/\($0)" }
+        let sounds = Set(collection.sounds).subtracting(others.flatMap(\.sounds)).map { "sound/\($0)" }
+        for path in fonts + sounds {
+            let url = workingDir.appendingPathComponent(path)
+            if FileManager.default.fileExists(atPath: url.path) {
+                try? FileTrash.moveToTrash(url)
+            }
         }
     }
     
@@ -131,6 +126,13 @@ class CollectionStore: ObservableObject {
         
         // Notify that we need to generate select.def
         NotificationCenter.default.post(name: .collectionActivated, object: collection)
+    }
+    
+    /// Record that the main roster is back in place, after restoring a backup
+    func markMainRosterActive() {
+        if let defaultCollection = collections.first(where: { $0.isDefault }) {
+            markActive(defaultCollection)
+        }
     }
     
     /// Record a collection as active without touching select.def
@@ -147,7 +149,7 @@ class CollectionStore: ObservableObject {
         }
         
         activeCollectionId = collection.id
-        UserDefaults.standard.set(collection.id.uuidString, forKey: activeCollectionKey)
+        AppSettings.store.set(collection.id.uuidString, forKey: activeCollectionKey)
     }
     
     // MARK: - Characters
@@ -240,9 +242,12 @@ class CollectionStore: ObservableObject {
     
     /// Refresh a specific smart collection
     private func refreshSmartCollection(_ collection: Collection) {
-        guard collection.isSmartCollection else { return }
+        // Without the library's database, no rule matches anything
+        guard collection.isSmartCollection, MetadataStore.shared.isInitialized else { return }
         
         let result = evaluator.evaluate(collection)
+        
+        guard collection.characters.map(\.characterFolder) != result.characters || collection.stages != result.stages else { return }
         
         var updated = collection
         updated.characters = result.characters.map { .character(folder: $0) }
@@ -258,24 +263,29 @@ class CollectionStore: ObservableObject {
     
     // MARK: - Sync with Library
     
-    /// Sync the default collection's characters with library
-    func syncDefaultCollectionCharacters(_ characters: [(folder: String, def: String?)]) {
+    /// Bring the default collection in step with the library
+    func syncDefaultCollection(characters: [(folder: String, def: String?)], stages: [String]) {
         guard var defaultCollection = collections.first(where: { $0.isDefault }) else { return }
         
-        defaultCollection.characters = characters.map { item in
-            RosterEntry.character(folder: item.folder, def: item.def)
-        }
+        let current = defaultCollection.characters.map { "\($0.characterFolder ?? "")/\($0.defFile ?? "")" }
+        guard current != characters.map({ "\($0.folder)/\($0.def ?? "")" }) || defaultCollection.stages != stages else { return }
         
+        defaultCollection.characters = characters.map { RosterEntry.character(folder: $0.folder, def: $0.def) }
+        defaultCollection.stages = stages
         update(defaultCollection)
     }
     
-    /// Sync the default collection's stages with library
-    func syncDefaultCollectionStages(_ stages: [String]) {
-        guard var defaultCollection = collections.first(where: { $0.isDefault }) else { return }
-        
-        defaultCollection.stages = stages
-        
-        update(defaultCollection)
+    /// Follow a character to its new folder name
+    func renameCharacter(from oldFolder: String, to newFolder: String) {
+        for var collection in collections {
+            var isChanged = false
+            for index in collection.characters.indices
+            where collection.characters[index].characterFolder?.lowercased() == oldFolder.lowercased() {
+                collection.characters[index].characterFolder = newFolder
+                isChanged = true
+            }
+            if isChanged { update(collection) }
+        }
     }
     
     // MARK: - Private
@@ -287,17 +297,31 @@ class CollectionStore: ObservableObject {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         
-        collections = files
+        let saved = files
             .filter { $0.pathExtension == "json" }
             .compactMap { url -> Collection? in
                 guard let data = try? Data(contentsOf: url) else { return nil }
                 return try? decoder.decode(Collection.self, from: data)
             }
             .sorted { $0.createdAt < $1.createdAt }
+        
+        collections = Self.withSingleDefault(saved, activeId: activeCollectionId).map {
+            var collection = $0
+            collection.isActive = collection.id == activeCollectionId
+            return collection
+        }
+    }
+    
+    /// Earlier versions could leave several default collections behind. They all mirror the library,
+    /// so show the active or latest one. The others' files stay where they are.
+    static func withSingleDefault(_ collections: [Collection], activeId: UUID?) -> [Collection] {
+        let defaults = collections.filter(\.isDefault)
+        let kept = defaults.first { $0.id == activeId } ?? defaults.max { $0.modifiedAt < $1.modifiedAt }
+        return collections.filter { !$0.isDefault || $0.id == kept?.id }
     }
     
     private func loadActiveCollectionId() {
-        if let idString = UserDefaults.standard.string(forKey: activeCollectionKey),
+        if let idString = AppSettings.store.string(forKey: activeCollectionKey),
            let id = UUID(uuidString: idString) {
             activeCollectionId = id
         }

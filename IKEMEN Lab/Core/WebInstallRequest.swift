@@ -1,5 +1,26 @@
 import Foundation
 
+// MARK: - URL Scheme Payload Models
+
+/// Payload structure from browser extension
+struct InstallPayload: Codable {
+    let downloadUrl: String?
+    let fileData: String?  // Base64-encoded file data
+    let fileName: String?
+    let metadata: InstallMetadata
+}
+
+/// Metadata scraped from web page
+struct InstallMetadata: Codable {
+    let name: String?
+    let author: String?
+    let version: String?
+    let description: String?
+    let tags: [String]?
+    let sourceUrl: String
+    let scrapedAt: String  // ISO 8601 date string
+}
+
 /// A request from the browser extension to install something, sent as
 /// `ikemenlab://install?data={payload}`.
 ///
@@ -70,7 +91,8 @@ struct WebInstallRequest {
         let origin: String
         switch source {
         case .file:
-            origin = "The file is “\(fileName)”."
+            let site = URL(string: metadata.sourceUrl)?.host.map { " The link says it comes from \($0)." } ?? ""
+            origin = "The file is “\(fileName)”.\(site)"
         case .download(let url):
             origin = "It will be downloaded from \(url.host ?? "an unknown site")."
         }

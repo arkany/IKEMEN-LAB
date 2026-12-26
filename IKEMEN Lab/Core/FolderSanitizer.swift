@@ -125,7 +125,7 @@ public final class FolderSanitizer {
             
             // Update select.def if requested
             if updateSelectDef, let workDir = workingDir {
-                SelectDefManager.shared.updateSelectDefEntry(from: originalName, to: uniquePath.lastPathComponent, in: workDir)
+                characterWasRenamed(from: originalName, to: uniquePath, in: workDir)
             }
             
             return uniquePath.lastPathComponent
@@ -136,13 +136,28 @@ public final class FolderSanitizer {
         
         // Update select.def if requested
         if updateSelectDef, let workDir = workingDir {
-            SelectDefManager.shared.updateSelectDefEntry(from: originalName, to: sanitizedName, in: workDir)
+            characterWasRenamed(from: originalName, to: newPath, in: workDir)
         }
         
         // Clear image cache for old name
         ImageCache.shared.clearCharacter(originalName)
         
         return sanitizedName
+    }
+    
+    /// Keep the roster, tags and collections with a renamed content folder
+    private func characterWasRenamed(from oldName: String, to folder: URL, in workingDir: URL) {
+        let newName = folder.lastPathComponent
+        SelectDefManager.shared.updateSelectDefEntry(from: oldName, to: newName, in: workingDir)
+        guard folder.deletingLastPathComponent().lastPathComponent.lowercased() == "chars" else { return }
+        do {
+            try MetadataStore.shared.renameCharacter(from: oldName, to: newName, directory: folder)
+        } catch {
+            Self.logger.error("Failed to move tags to \(newName): \(error.localizedDescription)")
+        }
+        DispatchQueue.main.async {
+            CollectionStore.shared.renameCharacter(from: oldName, to: newName)
+        }
     }
     
     /// Batch sanitize all character folders
@@ -284,7 +299,7 @@ public final class FolderSanitizer {
         try fileManager.moveItem(at: folder, to: newPath)
         
         // Update select.def
-        SelectDefManager.shared.updateSelectDefEntry(from: currentName, to: newName, in: workingDir)
+        characterWasRenamed(from: currentName, to: newPath, in: workingDir)
         
         // Clear image cache for old name
         ImageCache.shared.clearCharacter(currentName)
@@ -312,26 +327,7 @@ public final class FolderSanitizer {
     
     /// Find the valid character def file in a folder (skips storyboards, fonts, stages)
     func findCharacterDefFile(in folder: URL) -> URL? {
-        // First check for def file matching folder name
-        let folderName = folder.lastPathComponent
-        let matchingDef = folder.appendingPathComponent("\(folderName).def")
-        
-        if fileManager.fileExists(atPath: matchingDef.path) && DEFParser.isValidCharacterDefFile(matchingDef) {
-            return matchingDef
-        }
-        
-        // Fall back to finding any valid character def
-        guard let contents = try? fileManager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else {
-            return nil
-        }
-        
-        let defFiles = contents.filter { $0.pathExtension.lowercased() == "def" }
-        let validDefFiles = defFiles.filter { DEFParser.isValidCharacterDefFile($0) }
-        
-        // Prefer def file that matches folder name pattern, otherwise take first
-        return validDefFiles.first { file in
-            file.deletingPathExtension().lastPathComponent.lowercased() == folderName.lowercased()
-        } ?? validDefFiles.first
+        DEFParser.mainCharacterDef(in: folder)
     }
     
     // MARK: - Stage Name Editing
@@ -345,24 +341,11 @@ public final class FolderSanitizer {
             throw IkemenError.contentNotFound("Stage DEF file: \(defFile.lastPathComponent)")
         }
         
-        // Read the current content
-        var content = try String(contentsOf: defFile, encoding: .utf8)
-        
-        // Find and replace the name line
-        // Handles various formats:
-        // name = "Old Name"
-        // name= "Old Name"
-        // name = "X";"Real Name"
-        let namePattern = #"(?m)^(name\s*=\s*).*$"#
-        
-        if let regex = try? NSRegularExpression(pattern: namePattern, options: .caseInsensitive) {
-            let range = NSRange(content.startIndex..., in: content)
-            let replacement = "$1\"\(newName)\""
-            content = regex.stringByReplacingMatches(in: content, options: [], range: range, withTemplate: replacement)
-        }
-        
-        // Write back
-        try content.write(to: defFile, atomically: true, encoding: .utf8)
+        // Any comment goes too, because the parser can take it for the real name
+        var file = try GameConfigFile(contentsOf: defFile)
+        let name = newName.replacingOccurrences(of: "\"", with: "'")
+        try file.set("name", to: "\"\(name)\"", in: file.section(of: "name") ?? "Info", comment: "")
+        try file.write(to: defFile)
         
         Self.logger.info("Renamed stage: \(stage.name) → \(newName)")
     }

@@ -231,12 +231,12 @@ class ToastManager {
         parent.addSubview(toast)
         currentToast = toast
         
-        // Position: top-right with padding, starting off-screen
+        // Position: bottom-right, clear of the toolbar, starting off-screen
         let toastWidth: CGFloat = actionTitle != nil ? 420 : 360  // Wider if action button present
         let toastHeight: CGFloat = subtitle != nil ? 72 : 52
         
         NSLayoutConstraint.activate([
-            toast.topAnchor.constraint(equalTo: parent.topAnchor, constant: 16),
+            toast.bottomAnchor.constraint(equalTo: parent.bottomAnchor, constant: -16),
             toast.trailingAnchor.constraint(equalTo: parent.trailingAnchor, constant: -16),
             toast.widthAnchor.constraint(equalToConstant: toastWidth),
             toast.heightAnchor.constraint(greaterThanOrEqualToConstant: toastHeight),

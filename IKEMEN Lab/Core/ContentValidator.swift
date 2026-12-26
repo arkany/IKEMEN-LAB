@@ -180,7 +180,7 @@ public class ContentValidator {
         let charName = folder.lastPathComponent
         
         // Find .def file
-        guard let defFile = findMainDefFile(in: folder) else {
+        guard let defFile = DEFParser.mainCharacterDef(in: folder) else {
             issues.append(ValidationIssue(
                 severity: .error,
                 message: "No .def file found",
@@ -249,7 +249,7 @@ public class ContentValidator {
         }
         
         // Validate required files
-        for (key, value) in requiredFiles {
+        for (key, value) in requiredFiles.sorted(by: { $0.key < $1.key }) {
             if let ref = value {
                 let validation = validateResourceFile(
                     reference: ref,
@@ -268,7 +268,7 @@ public class ContentValidator {
         }
         
         // Validate optional files (warnings only)
-        for (key, value) in optionalFiles {
+        for (key, value) in optionalFiles.sorted(by: { $0.key < $1.key }) {
             if let ref = value {
                 let validation = validateResourceFile(
                     reference: ref,
@@ -367,30 +367,10 @@ public class ContentValidator {
     private func validateResourceFile(reference: String, defFile: URL, resourceType: String) -> [ValidationIssue] {
         var issues: [ValidationIssue] = []
         
-        // Normalize path separators
         let normalizedRef = reference.replacingOccurrences(of: "\\", with: "/")
         
-        // Determine the actual file path
-        let resolvedPath: URL
-        let defDir = defFile.deletingLastPathComponent()
-        
-        if normalizedRef.contains("/") {
-            // Path contains directory - first try relative to DEF file's directory
-            let relativePath = defDir.appendingPathComponent(normalizedRef)
-            if fileManager.fileExists(atPath: relativePath.path) {
-                resolvedPath = relativePath
-            } else {
-                // Fall back to root-relative path (e.g., "stages/Bifrost.sff" from data folder)
-                let rootDir = defDir.deletingLastPathComponent()
-                resolvedPath = rootDir.appendingPathComponent(normalizedRef)
-            }
-        } else {
-            // Simple filename - relative to DEF file's directory
-            resolvedPath = defDir.appendingPathComponent(normalizedRef)
-        }
-        
-        // Check if file exists with exact name
-        if !fileManager.fileExists(atPath: resolvedPath.path) {
+        // Look where the game looks
+        if DEFParser.resolve(reference, from: defFile) == nil {
             // Try case-insensitive/fuzzy search
             if let actualFile = findFileCaseInsensitive(reference: normalizedRef, relativeTo: defFile) {
                 // Determine type of mismatch
@@ -486,30 +466,6 @@ public class ContentValidator {
         return normalized
     }
     
-    /// Find the main .def file in a character folder
-    private func findMainDefFile(in folder: URL) -> URL? {
-        guard let contents = try? fileManager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else {
-            return nil
-        }
-        
-        let defFiles = contents.filter { $0.pathExtension.lowercased() == "def" }
-        
-        // Filter out storyboard files (intro*.def, ending*.def) - these are cutscene definitions, not character defs
-        let characterDefFiles = defFiles.filter { file in
-            let name = file.deletingPathExtension().lastPathComponent.lowercased()
-            return !name.hasPrefix("intro") && !name.hasPrefix("ending")
-        }
-        
-        // Prefer file matching folder name
-        let folderName = folder.lastPathComponent.lowercased()
-        if let match = characterDefFiles.first(where: { $0.deletingPathExtension().lastPathComponent.lowercased() == folderName }) {
-            return match
-        }
-        
-        // Otherwise return first valid .def file found
-        return characterDefFiles.first
-    }
-    
     /// Check for problematic characters in filename
     private func validateFilename(_ name: String) -> [ValidationIssue] {
         var issues: [ValidationIssue] = []
@@ -548,23 +504,8 @@ public class ContentValidator {
         return issues
     }
     
-    /// Read file content trying multiple encodings (MUGEN content uses various encodings)
     private func readFileContent(at url: URL) -> String? {
-        // Try common encodings in order of likelihood
-        let encodings: [String.Encoding] = [
-            .utf8,
-            .isoLatin1,        // ISO-8859-1 (common for old MUGEN content)
-            .windowsCP1252,    // Windows Latin-1
-            .ascii
-        ]
-        
-        for encoding in encodings {
-            if let content = try? String(contentsOf: url, encoding: encoding) {
-                return content
-            }
-        }
-        
-        return nil
+        DEFParser.readFileContent(from: url)
     }
     
     // MARK: - Auto-Fix Methods
@@ -584,13 +525,10 @@ public class ContentValidator {
             }
             
         case .updateDefReference(let defFile, let oldRef, let newRef):
-            guard let content = readFileContent(at: defFile) else { return false }
-            
-            // Replace the old reference with the new one
-            let updatedContent = content.replacingOccurrences(of: oldRef, with: newRef)
-            
             do {
-                try updatedContent.write(to: defFile, atomically: true, encoding: .utf8)
+                var file = try GameConfigFile(contentsOf: defFile)
+                try file.replaceValues(equalTo: oldRef, with: newRef)
+                try file.write(to: defFile)
                 return true
             } catch {
                 print("Failed to update .def file: \(error)")

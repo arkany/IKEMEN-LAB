@@ -6,6 +6,27 @@ final class CollectionModelTests: XCTestCase {
     
     // MARK: - Collection Codable Tests
     
+    func testOpensCollectionsFromEarlierVersions() throws {
+        let json = """
+        {"id": "\(UUID().uuidString)", "name": "Marvel", "icon": "star", "characters": [], "stages": ["Bifrost"],
+         "isDefault": false, "isActive": false, "createdAt": 0, "modifiedAt": 0}
+        """
+        let collection = try JSONDecoder().decode(Collection.self, from: Data(json.utf8))
+        XCTAssertEqual(collection.stages, ["Bifrost"])
+        XCTAssertEqual(collection.fonts, [])
+        XCTAssertFalse(collection.isSmartCollection)
+    }
+    
+    func testShowsOnlyOneDefaultCollection() {
+        var old = Collection(name: "All Characters"), new = Collection(name: "All Characters")
+        old.isDefault = true
+        new.isDefault = true
+        old.modifiedAt = Date(timeIntervalSince1970: 0)
+        let own = Collection(name: "Marvel")
+        XCTAssertEqual(CollectionStore.withSingleDefault([old, own, new], activeId: nil).map(\.id), [own.id, new.id])
+        XCTAssertEqual(CollectionStore.withSingleDefault([old, own, new], activeId: old.id).map(\.id), [old.id, own.id])
+    }
+    
     func testCollectionEncodesAndDecodesCorrectly() throws {
         // Given
         var collection = Collection(name: "Marvel vs Capcom", icon: "star.fill")

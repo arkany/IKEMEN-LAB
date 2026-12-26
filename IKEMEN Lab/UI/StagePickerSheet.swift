@@ -170,6 +170,18 @@ class StagePickerSheet: NSViewController {
         allStages = IkemenBridge.shared.stages.sorted { $0.name.lowercased() < $1.name.lowercased() }
         filteredStages = allStages
         
+        // Entries from earlier versions can be a file name or a folder name
+        if var current = CollectionStore.shared.collection(withId: collection.id) {
+            let updated = current.stages.map { entry in
+                allStages.first { $0.matches(collectionEntry: entry) }?.collectionEntry ?? entry
+            }
+            if updated != current.stages {
+                current.stages = updated
+                CollectionStore.shared.update(current)
+            }
+            selectedStageFolders = Set(updated)
+        }
+        
         collectionView.reloadData()
         updateSelectionCount()
     }
@@ -198,7 +210,7 @@ class StagePickerSheet: NSViewController {
     
     @objc private func addAllClicked() {
         for stage in filteredStages {
-            let folder = stageFolderName(for: stage)
+            let folder = stage.collectionEntry
             selectedStageFolders.insert(folder)
         }
         
@@ -218,25 +230,15 @@ class StagePickerSheet: NSViewController {
         }
     }
     
-    private func stageFolderName(for stage: StageInfo) -> String {
-        // Check if stage is in a subfolder or loose in stages/
-        let parentFolder = stage.defFile.deletingLastPathComponent().lastPathComponent
-        
-        // If parent is "stages", this is a loose stage - use DEF filename without extension
-        if parentFolder.lowercased() == "stages" {
-            return stage.id  // DEF filename without extension
-        }
-        
-        // Otherwise it's in a subfolder - use the folder name
-        return parentFolder
-    }
-    
     private func syncToCollection() {
         // Get current collection
         guard var updatedCollection = CollectionStore.shared.collection(withId: collection.id) else { return }
         
         // Update stages list
-        updatedCollection.stages = Array(selectedStageFolders)
+        // Keep the order of stages that stay, and add new ones in the order shown
+        let kept = updatedCollection.stages.filter { selectedStageFolders.contains($0) }
+        let added = allStages.map(\.collectionEntry).filter { selectedStageFolders.contains($0) && !kept.contains($0) }
+        updatedCollection.stages = kept + added
         CollectionStore.shared.update(updatedCollection)
         
         // Update local reference
@@ -267,7 +269,7 @@ extension StagePickerSheet: NSCollectionViewDataSource {
     func collectionView(_ collectionView: NSCollectionView, itemForRepresentedObjectAt indexPath: IndexPath) -> NSCollectionViewItem {
         let item = collectionView.makeItem(withIdentifier: StagePickerItem.identifier, for: indexPath) as! StagePickerItem
         let stage = filteredStages[indexPath.item]
-        let folder = stageFolderName(for: stage)
+        let folder = stage.collectionEntry
         item.configure(with: stage, isSelected: isStageSelected(folder))
         item.onToggle = { [weak self] in
             self?.toggleStage(folder)

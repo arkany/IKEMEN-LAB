@@ -1340,6 +1340,8 @@ class CharacterDetailsView: NSView {
         placeholderLabel.textColor = DesignColors.textTertiary
         moveListStackView.addArrangedSubview(placeholderLabel)
         
+        [lifeBar, atkBar, defBar, powBar].forEach { $0?.clear() }
+        
         // Clear definition file
         defFileNameLabel.stringValue = ""
         defFileCodeView.string = ""
@@ -1431,6 +1433,12 @@ class AttributeBarView: NSView {
             valueLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
             valueLabel.widthAnchor.constraint(equalToConstant: 48),
         ])
+    }
+    
+    /// Show that there is nothing to measure
+    func clear() {
+        update(value: 0, maxValue: max(currentMaxValue, 1))
+        valueLabel.stringValue = "—"
     }
     
     func update(value: Int, maxValue: Int) {
@@ -1548,7 +1556,7 @@ struct CMDParser {
     static func parseMoves(for character: CharacterInfo) -> [MoveCommand] {
         // Find CMD file
         guard let cmdFile = findCMDFile(for: character),
-              let content = try? String(contentsOf: cmdFile, encoding: .utf8) else {
+              let content = DEFParser.readFileContent(from: cmdFile) else {
             return []
         }
         

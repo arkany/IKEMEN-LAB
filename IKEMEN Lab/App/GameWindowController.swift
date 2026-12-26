@@ -8,9 +8,8 @@ enum NavItem: String, CaseIterable {
     case dashboard = "Dashboard"
     case characters = "Characters"
     case stages = "Stages"
-    case addons = "Screenpacks"
+    case addons = "Add-ons"
     case duplicates = "Duplicates"
-    case soundpacks = "Soundpacks"  // Hidden for now
     case settings = "Settings"
     
     /// SF Symbol name for each nav item
@@ -21,7 +20,6 @@ enum NavItem: String, CaseIterable {
         case .stages: return "photo"
         case .addons: return "square.stack.3d.up"
         case .duplicates: return "doc.on.doc"
-        case .soundpacks: return "music.note"
         case .settings: return "gearshape"
         }
     }
@@ -37,21 +35,8 @@ enum NavItem: String, CaseIterable {
     /// Whether this item is hidden from the sidebar
     var isHidden: Bool {
         switch self {
-        case .soundpacks, .duplicates: return true
+        case .duplicates: return true
         default: return false
-        }
-    }
-    
-    /// Legacy icon name (for compatibility)
-    var iconName: String {
-        switch self {
-        case .dashboard: return "collections"
-        case .characters: return "characters"
-        case .stages: return "stages"
-        case .addons: return "lifebars"
-        case .duplicates: return "duplicates"
-        case .soundpacks: return "screenpacks"
-        case .settings: return "settings"
         }
     }
 }
@@ -101,7 +86,6 @@ class GameWindowController: NSWindowController {
     // UI Elements - Main Area
     private var contentHeaderView: ContentHeaderView!
     private var dashboardView: DashboardView!
-    private var dropZoneView: DropZoneView!
     private var characterBrowserView: CharacterBrowserView!
     private var characterDetailsView: CharacterDetailsView!
     private var characterDetailsWidthConstraint: NSLayoutConstraint!
@@ -121,10 +105,6 @@ class GameWindowController: NSWindowController {
     private let stageCreationController = StageCreationController()
     private let vramMonitor = VRAMMonitor()
     
-    // MARK: - State
-    
-    var isGameLoaded: Bool { ikemenBridge.isEngineRunning }
-    var isPaused: Bool = false    
     // MARK: - Icons
     
     private func loadIcon(named name: String, tintColor: NSColor? = nil) -> NSImage? {
@@ -174,7 +154,6 @@ class GameWindowController: NSWindowController {
         window.center()
         window.backgroundColor = DesignColors.background
         window.minSize = NSSize(width: 700, height: 600)
-        window.delegate = self
         
         // Hide title bar but keep traffic light buttons
         window.titlebarAppearsTransparent = true
@@ -225,8 +204,7 @@ class GameWindowController: NSWindowController {
             self?.statusLabel.stringValue = message
         }
         stageCreationController.onStageCreated = { [weak self] in
-            self?.ikemenBridge.refreshStages()
-            self?.stageBrowserView.refresh()
+            self?.ikemenBridge.loadContent()
         }
         
         // VRAM monitor
@@ -309,18 +287,8 @@ class GameWindowController: NSWindowController {
     
     private func handleFREComplete(with path: URL, importMode: ImportMode) {
         let settings = AppSettings.shared
-        settings.ikemenGOPath = path
         settings.importMode = importMode
-        settings.hasCompletedFRE = true
-        
-        // Update the bridge to use the new path
-        ikemenBridge.setWorkingDirectory(path)
-        
-        // Initialize the metadata store (database)
-        initializeMetadataStore(at: path)
-        
-        // Refresh content
-        ikemenBridge.loadContent()
+        useGameFolder(path)
         
         // Restore main UI
         restoreMainUIAfterFRE()
@@ -328,6 +296,18 @@ class GameWindowController: NSWindowController {
         // Show success toast with mode-specific message
         let modeText = importMode == .freshStart ? "Full automation enabled" : "Preserving your existing setup"
         ToastManager.shared.showSuccess(title: "IKEMEN GO linked successfully!", subtitle: modeText)
+    }
+    
+    private func useGameFolder(_ folder: URL) {
+        AppSettings.shared.ikemenGOPath = folder
+        AppSettings.shared.hasCompletedFRE = true
+        ikemenBridge.setWorkingDirectory(folder)
+        
+        // A collection active in the old folder says nothing about the roster in this one
+        if !RosterSwitcher.isMainRosterSetAside(in: folder) {
+            CollectionStore.shared.markMainRosterActive()
+        }
+        ikemenBridge.loadContent()
     }
     
     private func handleFRESkipped() {
@@ -764,6 +744,7 @@ class GameWindowController: NSWindowController {
     
     private func selectNavItem(_ item: NavItem?) {
         selectedNavItem = item
+        if item != nil { collectionsSidebarSection?.deselectAll() }
         
         let unselectedTextColor = AppSettings.shared.useLightTheme ? DesignColors.textTertiary : DesignColors.textSecondary
         
@@ -872,16 +853,6 @@ class GameWindowController: NSWindowController {
         }
         mainAreaView.addSubview(dashboardView)
         
-        // Drop Zone (visible in empty state - legacy, kept for other views)
-        dropZoneView = DropZoneView(frame: .zero)
-        dropZoneView.translatesAutoresizingMaskIntoConstraints = false
-        dropZoneView.onFilesDropped = { [weak self] urls in
-            self?.installCoordinator.handleDroppedFiles(urls)
-        }
-        // Apply new design styling
-        dropZoneView.applyFigmaStyle(borderColor: DesignColors.borderDashed, textColor: DesignColors.textTertiary, font: DesignFonts.body(size: 14))
-        mainAreaView.addSubview(dropZoneView)
-        
         // Create Stage from PNG button (hidden by default, shown when on stages tab)
         createStageButton = NSButton(title: "Create from PNG", target: self, action: #selector(createStageFromPNGAction(_:)))
         createStageButton.translatesAutoresizingMaskIntoConstraints = false
@@ -965,18 +936,16 @@ class GameWindowController: NSWindowController {
             self?.statusLabel.stringValue = status
         }
         screenpackBrowserView.onScreenpackActivate = { [weak self] screenpack in
-            let bridge = IkemenBridge.shared
-            guard bridge.workingDirectory != nil else { return }
-            
-            // Sync characters to this screenpack's select.def before activating
-            // defFile is system.def, so its parent directory contains select.def
-            let screenpackDir = screenpack.defFile.deletingLastPathComponent()
-            
-            // Redirect screenpack to use global select.def
-            ContentManager.shared.redirectScreenpackToGlobalSelectDef(screenpackPath: screenpackDir)
-            
-            bridge.setActiveScreenpack(screenpack)
-            self?.statusLabel.stringValue = "Activated: \(screenpack.name)"
+            do {
+                if let lifebarsPath = screenpack.lifebarsPath {
+                    try IkemenBridge.shared.setActiveLifebars(lifebarsPath)
+                } else {
+                    try IkemenBridge.shared.setActiveScreenpack(screenpack)
+                }
+                self?.statusLabel.stringValue = "Activated: \(screenpack.name)"
+            } catch {
+                ToastManager.shared.showError(title: "Couldn't load \(screenpack.name)", subtitle: error.localizedDescription)
+            }
         }
         mainAreaView.addSubview(screenpackBrowserView)
         
@@ -999,15 +968,8 @@ class GameWindowController: NSWindowController {
         collectionEditorView.onBackClicked = { [weak self] in
             self?.closeCollectionEditor()
         }
-        collectionEditorView.onActivateClicked = { [weak self] collection in
+        collectionEditorView.onActivateClicked = { collection in
             CollectionStore.shared.setActive(collection)
-            ToastManager.shared.showSuccess(
-                title: "Activated: \(collection.name)",
-                actionTitle: "Launch",
-                action: { [weak self] in
-                    self?.launchIkemen()
-                }
-            )
         }
         collectionEditorView.onAddCharactersClicked = { [weak self] collection in
             self?.showCharacterPicker(for: collection)
@@ -1016,7 +978,10 @@ class GameWindowController: NSWindowController {
             self?.showStagePicker(for: collection)
         }
         collectionEditorView.onChangeScreenpackClicked = { [weak self] collection in
-            self?.showScreenpackPicker(for: collection)
+            self?.showLookPicker(.screenpack, for: collection)
+        }
+        collectionEditorView.onChangeLifebarsClicked = { [weak self] collection in
+            self?.showLookPicker(.lifebars, for: collection)
         }
         mainAreaView.addSubview(collectionEditorView)
         
@@ -1038,12 +1003,6 @@ class GameWindowController: NSWindowController {
             // Create stage button - top-right of content area (below header)
             createStageButton.topAnchor.constraint(equalTo: contentHeaderView.bottomAnchor, constant: 16),
             createStageButton.trailingAnchor.constraint(equalTo: mainAreaView.trailingAnchor, constant: -24),
-            
-            // Drop zone fills main area with padding
-            dropZoneView.topAnchor.constraint(equalTo: mainAreaView.topAnchor, constant: 24),
-            dropZoneView.leadingAnchor.constraint(equalTo: mainAreaView.leadingAnchor, constant: 24),
-            dropZoneView.trailingAnchor.constraint(equalTo: mainAreaView.trailingAnchor, constant: -24),
-            dropZoneView.bottomAnchor.constraint(equalTo: mainAreaView.bottomAnchor, constant: -24),
             
             // Character browser - left side, stops at detail panel
             characterBrowserView.topAnchor.constraint(equalTo: contentHeaderView.bottomAnchor, constant: 16),
@@ -1091,44 +1050,20 @@ class GameWindowController: NSWindowController {
     }
     
     private func refreshCurrentView() {
-        // Capture counts before refresh
-        let previousCharacterCount = IkemenBridge.shared.characters.count
-        let previousStageCount = IkemenBridge.shared.stages.count
-        let previousScreenpackCount = IkemenBridge.shared.screenpacks.count
+        let bridge = IkemenBridge.shared
+        let previous = (bridge.characters.count, bridge.stages.count, bridge.screenpacks.count + bridge.lifebars.count)
         
-        // Rescan content from disk
-        IkemenBridge.shared.loadContent()
-        
-        // Get new counts
-        let newCharacterCount = IkemenBridge.shared.characters.count
-        let newStageCount = IkemenBridge.shared.stages.count
-        let newScreenpackCount = IkemenBridge.shared.screenpacks.count
-        
-        // Then refresh the current view with updated data
-        switch selectedNavItem {
-        case .characters:
-            characterBrowserView?.refresh()
-            showRefreshNotification(
-                contentType: "character",
-                previous: previousCharacterCount,
-                current: newCharacterCount
-            )
-        case .stages:
-            stageBrowserView?.refresh()
-            showRefreshNotification(
-                contentType: "stage",
-                previous: previousStageCount,
-                current: newStageCount
-            )
-        case .addons:
-            screenpackBrowserView?.refresh()
-            showRefreshNotification(
-                contentType: "screenpack",
-                previous: previousScreenpackCount,
-                current: newScreenpackCount
-            )
-        default:
-            break
+        bridge.loadContent { [weak self] in
+            switch self?.selectedNavItem {
+            case .characters:
+                self?.showRefreshNotification(contentType: "character", previous: previous.0, current: bridge.characters.count)
+            case .stages:
+                self?.showRefreshNotification(contentType: "stage", previous: previous.1, current: bridge.stages.count)
+            case .addons:
+                self?.showRefreshNotification(contentType: "add-on", previous: previous.2, current: bridge.screenpacks.count + bridge.lifebars.count)
+            default:
+                break
+            }
         }
     }
     
@@ -1191,10 +1126,8 @@ class GameWindowController: NSWindowController {
             contentHeaderView?.setCurrentPage("Characters")
         case .stages:
             contentHeaderView?.setCurrentPage("Stages")
-        case .soundpacks:
-            contentHeaderView?.setCurrentPage("Screenpacks")
         case .addons:
-            contentHeaderView?.setCurrentPage("Add-ons")
+            contentHeaderView?.setCurrentPage("Screenpacks & Lifebars")
         case .duplicates:
             contentHeaderView?.setCurrentPage("Duplicates")
         case .settings:
@@ -1216,7 +1149,6 @@ class GameWindowController: NSWindowController {
         case .dashboard:
             // Dashboard view
             dashboardView?.isHidden = false
-            dropZoneView?.isHidden = true
             characterBrowserView?.isHidden = true
             stageBrowserView?.isHidden = true
             screenpackBrowserView?.isHidden = true
@@ -1224,7 +1156,6 @@ class GameWindowController: NSWindowController {
             updateDashboardStats()
         case .characters:
             dashboardView?.isHidden = true
-            dropZoneView?.isHidden = true
             characterBrowserView?.isHidden = false
             stageBrowserView?.isHidden = true
             screenpackBrowserView?.isHidden = true
@@ -1232,23 +1163,13 @@ class GameWindowController: NSWindowController {
             characterBrowserView?.viewMode = currentViewMode
         case .stages:
             dashboardView?.isHidden = true
-            dropZoneView?.isHidden = true
             characterBrowserView?.isHidden = true
             stageBrowserView?.isHidden = false
-            screenpackBrowserView?.isHidden = true
-            duplicatesView?.isHidden = true
-        case .soundpacks:
-            // TODO: Implement soundpacks browser
-            dashboardView?.isHidden = true
-            dropZoneView?.isHidden = false
-            characterBrowserView?.isHidden = true
-            stageBrowserView?.isHidden = true
             screenpackBrowserView?.isHidden = true
             duplicatesView?.isHidden = true
         case .addons:
             // Screenpacks browser (add-ons tab)
             dashboardView?.isHidden = true
-            dropZoneView?.isHidden = true
             characterBrowserView?.isHidden = true
             stageBrowserView?.isHidden = true
             screenpackBrowserView?.isHidden = false
@@ -1257,7 +1178,6 @@ class GameWindowController: NSWindowController {
         case .duplicates:
             // Duplicates view
             dashboardView?.isHidden = true
-            dropZoneView?.isHidden = true
             characterBrowserView?.isHidden = true
             stageBrowserView?.isHidden = true
             screenpackBrowserView?.isHidden = true
@@ -1266,7 +1186,6 @@ class GameWindowController: NSWindowController {
         case .settings:
             // Show settings panel
             dashboardView?.isHidden = true
-            dropZoneView?.isHidden = true
             characterBrowserView?.isHidden = true
             stageBrowserView?.isHidden = true
             screenpackBrowserView?.isHidden = true
@@ -1281,7 +1200,6 @@ class GameWindowController: NSWindowController {
                 return
             }
             dashboardView?.isHidden = true
-            dropZoneView?.isHidden = false
             characterBrowserView?.isHidden = true
             stageBrowserView?.isHidden = true
             screenpackBrowserView?.isHidden = true
@@ -1296,24 +1214,45 @@ class GameWindowController: NSWindowController {
         }
     }
     
+    /// Size of the characters and stages, or nil until it's measured
+    private var librarySize: Int64?
+    private var isLibrarySizeStale = true
+    
     private func updateDashboardStats() {
         guard dashboardView != nil, ikemenBridge != nil else { return }
-        
-        // Get counts from nav label badges
-        let characterCount = Int(navLabels[.characters]?.stringValue ?? "0") ?? 0
-        let stageCount = Int(navLabels[.stages]?.stringValue ?? "0") ?? 0
-        
-        // Calculate storage size
-        var storageBytes: Int64? = nil
-        if let ikemenPath = ikemenBridge.workingDirectory?.path,
-           let charsSize = folderSize(at: ikemenPath + "/chars"),
-           let stagesSize = folderSize(at: ikemenPath + "/stages") {
-            storageBytes = charsSize + stagesSize
-        }
-        
-        dashboardView?.updateStats(characters: characterCount, stages: stageCount, storageBytes: storageBytes)
+        dashboardView?.updateStats(
+            characters: ikemenBridge.characters.filter { $0.status == .active }.count,
+            stages: ikemenBridge.stages.count,
+            storageBytes: librarySize
+        )
+        measureLibraryIfNeeded()
     }
-
+    
+    /// Adding up a large library takes a while, so do it in the background and only when it shows
+    private func measureLibraryIfNeeded() {
+        guard isLibrarySizeStale, selectedNavItem == .dashboard, let folder = ikemenBridge.workingDirectory else { return }
+        isLibrarySizeStale = false
+        
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let size = Self.folderSize(at: folder.appendingPathComponent("chars"))
+                + Self.folderSize(at: folder.appendingPathComponent("stages"))
+            DispatchQueue.main.async {
+                guard let self = self, folder == self.ikemenBridge.workingDirectory, size != self.librarySize else { return }
+                self.librarySize = size
+                self.updateDashboardStats()
+            }
+        }
+    }
+    
+    private static func folderSize(at folder: URL) -> Int64 {
+        let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.fileSizeKey])
+        var size: Int64 = 0
+        while let file = files?.nextObject() as? URL {
+            size += Int64((try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
+        }
+        return size
+    }
+    
     private func promptForCustomTag(for characterIds: [String]) {
         guard !characterIds.isEmpty else { return }
         
@@ -1417,17 +1356,12 @@ class GameWindowController: NSWindowController {
                 }
             }
             
-        case .soundpacks:
-            // Soundpacks don't have MetadataStore yet, use simple filtering
-            let allScreenpacks = ikemenBridge.screenpacks
-            if query.isEmpty {
-                screenpackBrowserView?.setScreenpacks(allScreenpacks)
-            } else {
-                let filtered = allScreenpacks.filter {
-                    $0.name.localizedCaseInsensitiveContains(query)
-                }
-                screenpackBrowserView?.setScreenpacks(filtered)
-            }
+        case .addons:
+            let all = ikemenBridge.screenpacks + ikemenBridge.lifebars
+            screenpackBrowserView?.setScreenpacks(query.isEmpty ? all : all.filter {
+                $0.name.localizedCaseInsensitiveContains(query) ||
+                $0.author.localizedCaseInsensitiveContains(query)
+            })
             
         default:
             break
@@ -1442,21 +1376,6 @@ class GameWindowController: NSWindowController {
         stageBrowserView?.setStages(ikemenBridge.stages)
     }
     
-    private func folderSize(at path: String) -> Int64? {
-        let fileManager = FileManager.default
-        guard let enumerator = fileManager.enumerator(atPath: path) else { return nil }
-        
-        var totalSize: Int64 = 0
-        while let file = enumerator.nextObject() as? String {
-            let fullPath = (path as NSString).appendingPathComponent(file)
-            if let attrs = try? fileManager.attributesOfItem(atPath: fullPath),
-               let size = attrs[.size] as? Int64 {
-                totalSize += size
-            }
-        }
-        return totalSize
-    }
-    
     // MARK: - Character Details Panel
     
     private func showCharacterDetails(_ character: CharacterInfo) {
@@ -1468,42 +1387,21 @@ class GameWindowController: NSWindowController {
     // Keep method stub for compatibility if called elsewhere
     
     private func updateCharacterName(_ character: CharacterInfo, newName: String) {
-        // Update the name in the .def file
-        guard let content = DEFParser.readFileContent(from: character.defFile) else {
-            statusLabel.stringValue = "Failed to read character file"
-            return
-        }
-        
-        var lines = content.components(separatedBy: "\n")
-        var modified = false
-        
-        for (index, line) in lines.enumerated() {
-            let trimmed = line.trimmingCharacters(in: .whitespaces).lowercased()
-            // Look for name= or displayname= line
-            if (trimmed.hasPrefix("name") || trimmed.hasPrefix("displayname")) && trimmed.contains("=") {
-                if let eqIdx = line.firstIndex(of: "=") {
-                    let key = String(line[..<eqIdx]).trimmingCharacters(in: .whitespaces)
-                    lines[index] = "\(key)=\"\(newName)\""
-                    modified = true
-                    // Only modify 'name' if there's no displayname, or modify displayname
-                    if trimmed.hasPrefix("displayname") {
-                        break // Prefer displayname
-                    }
-                }
+        do {
+            var file = try GameConfigFile(contentsOf: character.defFile)
+            let name = newName.replacingOccurrences(of: "\"", with: "'")
+            try file.set("name", to: "\"\(name)\"", in: "Info", comment: "")
+            // The game shows displayname when there is one
+            if file.value("displayname", in: "Info") != nil {
+                try file.set("displayname", to: "\"\(name)\"", in: "Info", comment: "")
             }
-        }
-        
-        if modified {
-            let newContent = lines.joined(separator: "\n")
-            do {
-                try newContent.write(to: character.defFile, atomically: true, encoding: .utf8)
-                statusLabel.stringValue = "Renamed to \"\(newName)\""
-                
-                // Refresh the character list
-                IkemenBridge.shared.loadContent()
-            } catch {
-                statusLabel.stringValue = "Failed to save: \(error.localizedDescription)"
-            }
+            try file.write(to: character.defFile)
+            statusLabel.stringValue = "Renamed to \"\(name)\""
+            
+            // Refresh the character list
+            IkemenBridge.shared.loadContent()
+        } catch {
+            statusLabel.stringValue = "Failed to save: \(error.localizedDescription)"
         }
     }
     
@@ -1646,6 +1544,11 @@ class GameWindowController: NSWindowController {
         let settingsView = SettingsView()
         settingsView.identifier = NSUserInterfaceItemIdentifier("settingsView")
         settingsView.parentView = mainAreaView
+        settingsView.onGameFolderChosen = { [weak self] folder in
+            self?.useGameFolder(folder)
+            self?.showSettingsContent()
+            ToastManager.shared.showSuccess(title: "Game folder changed", subtitle: folder.path)
+        }
         mainAreaView.addSubview(settingsView)
         
         NSLayoutConstraint.activate([
@@ -1671,7 +1574,6 @@ class GameWindowController: NSWindowController {
     private func showCollectionEditor() {
         // Hide all other views
         dashboardView?.isHidden = true
-        dropZoneView?.isHidden = true
         characterBrowserView?.isHidden = true
         characterDetailsView?.isHidden = true
         stageBrowserView?.isHidden = true
@@ -1724,13 +1626,20 @@ class GameWindowController: NSWindowController {
         window.beginSheet(sheetWindow) { _ in }
     }
     
-    private func showScreenpackPicker(for collection: Collection) {
-        let picker = ScreenpackPickerSheet(collection: collection)
+    private func showLookPicker(_ kind: ScreenpackPickerSheet.Kind, for collection: Collection) {
+        let picker = ScreenpackPickerSheet(collection: collection, kind: kind)
         picker.onDismiss = { [weak self] in
-            // Refresh the editor with updated collection
-            if let updated = CollectionStore.shared.collection(withId: collection.id) {
-                self?.collectionEditorView.configure(with: updated)
+            guard let updated = CollectionStore.shared.collection(withId: collection.id) else { return }
+            
+            // The game shows the active collection's look, so change it there too
+            if updated.isActive,
+               (updated.screenpackPath, updated.lifebarsPath) != (collection.screenpackPath, collection.lifebarsPath) {
+                let problems = IkemenBridge.shared.applyLook(of: updated)
+                if !problems.isEmpty {
+                    ToastManager.shared.showError(title: "Couldn't change the \(kind.name)", subtitle: problems.joined(separator: "\n"))
+                }
             }
+            self?.collectionEditorView.configure(with: updated)
         }
         
         // Present as sheet using beginSheet on window
@@ -1923,27 +1832,8 @@ class GameWindowController: NSWindowController {
     
     // MARK: - Bridge Setup
     
-    private func initializeMetadataStore(at workingDir: URL) {
-        do {
-            try MetadataStore.shared.initialize(workingDir: workingDir)
-            // Do initial reindex if database is empty or if we specifically want to ensure consistency
-            // For now, we rely on the count check to avoid re-indexing on every launch
-            if try MetadataStore.shared.characterCount() == 0 {
-                print("Database empty. Performing initial content index...")
-                try MetadataStore.shared.reindexAll(from: workingDir)
-            }
-        } catch {
-            print("Failed to initialize MetadataStore: \(error)")
-        }
-    }
-    
     private func setupBridge() {
         ikemenBridge = IkemenBridge.shared
-        
-        // Initialize metadata database
-        if let workingDir = ikemenBridge.workingDirectory {
-            initializeMetadataStore(at: workingDir)
-        }
         
         // Observe state changes
         ikemenBridge.$engineState
@@ -1968,6 +1858,17 @@ class GameWindowController: NSWindowController {
                 self?.stagesCountLabel?.stringValue = "\(stages.count)"
                 self?.updateNavItemCount(.stages, count: stages.count)
                 self?.updateDashboardStats()
+            }
+            .store(in: &cancellables)
+        
+        NotificationCenter.default.publisher(for: .libraryLoaded)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self = self else { return }
+                self.isLibrarySizeStale = true
+                self.updateDashboardStats()
+                // The browsers just got the whole library, so narrow it down again
+                if !self.currentSearchQuery.isEmpty { self.performSearch(self.currentSearchQuery) }
             }
             .store(in: &cancellables)
         
@@ -2170,15 +2071,29 @@ class GameWindowController: NSWindowController {
         launchIkemen()
     }
     
-    /// Refresh library content (Game menu, ⌘R)
+    /// Rescan the game folder (Game menu, ⌘R)
     @objc func refreshLibrary(_ sender: Any?) {
-        updateDashboardStats()
-        ToastManager.shared.showInfo(title: "Library Refreshed", subtitle: "Content statistics updated")
+        guard ikemenBridge.workingDirectory != nil else {
+            showError("Not Configured", detail: "IKEMEN GO directory not set")
+            return
+        }
+        ikemenBridge.loadContent { [weak self] in
+            guard let bridge = self?.ikemenBridge else { return }
+            ToastManager.shared.showInfo(
+                title: "Library refreshed",
+                subtitle: "\(bridge.characters.count) characters, \(bridge.stages.count) stages"
+            )
+        }
     }
     
     /// Install content from file/folder (File menu, ⌘I)
     @objc func installContent(_ sender: Any?) {
         installCoordinator.showInstallDialog()
+    }
+    
+    /// Install a file from the web. Call it off the main thread; the file can go once it returns.
+    func installDownload(_ url: URL, metadata: InstallMetadata) {
+        installCoordinator.installDownload(url, metadata: metadata)
     }
     
     /// Reveal IKEMEN GO folder in Finder (File menu)
@@ -2212,9 +2127,10 @@ class GameWindowController: NSWindowController {
     
     /// Navigate to Collections (View menu, ⌘5)
     @objc func showCollections(_ sender: Any?) {
-        // Collections not in NavItem yet - for future use
-        // For now, show a placeholder message
-        ToastManager.shared.showInfo(title: "Coming Soon", subtitle: "Collections view will be available in a future update")
+        let store = CollectionStore.shared
+        guard let collection = store.activeCollection ?? store.collections.first else { return }
+        collectionsSidebarSection.selectCollection(collection)
+        handleCollectionSelected(collection)
     }
     
     /// Open IKEMEN Lab Help (user's GitHub page)
@@ -2293,33 +2209,6 @@ class GameWindowController: NSWindowController {
         }
     }
     
-    // MARK: - Game Control (Legacy API compatibility)
-    
-    func loadGame(at url: URL) {
-        if url.pathExtension.lowercased() == "zip" {
-            installCoordinator.handleDroppedFiles([url])
-        } else {
-            do {
-                try ikemenBridge.launchEngine()
-            } catch {
-                showError("Launch Failed", detail: error.localizedDescription)
-            }
-        }
-    }
-    
-    func togglePause() {
-        // Not applicable - Ikemen GO handles its own pause
-    }
-    
-    func resetGame() {
-        // Not applicable - Ikemen GO handles its own reset
-    }
-    
-    func stopEmulation() {
-        ikemenBridge.terminateEngine()
-    }
-    
-    
     // MARK: - Error Handling
     
     private func showError(_ message: String, detail: String) {
@@ -2377,14 +2266,5 @@ extension GameWindowController: SmartCollectionSheetDelegate {
     
     func smartCollectionSheetDidCancel(_ sheet: SmartCollectionSheet) {
         dismissSmartCollectionSheet()
-    }
-}
-
-// MARK: - NSWindowDelegate
-
-extension GameWindowController: NSWindowDelegate {
-    
-    func windowWillClose(_ notification: Notification) {
-        stopEmulation()
     }
 }

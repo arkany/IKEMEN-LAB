@@ -59,14 +59,6 @@ extension NSBezierPath {
     }
 }
 
-/// Import mode determines how IKEMEN Lab interacts with existing content
-public enum ImportMode: String, Codable {
-    /// Full automation: normalize names, organize folders, manage select.def
-    case freshStart = "freshStart"
-    /// Read-only indexing; all modifications are opt-in and reversible
-    case existingSetup = "existingSetup"
-}
-
 /// First Run Experience (FRE) overlay view
 /// Guides new users through setting up IKEMEN Lab with their IKEMEN GO installation
 class FirstRunView: NSView {

@@ -372,11 +372,8 @@ extension StageBrowserView {
               let workingDir = IkemenBridge.shared.workingDirectory else { return }
         
         do {
-            // Get the stage entry name from the defFile
-            let stageName = stage.defFile.deletingPathExtension().lastPathComponent
-            
             // Add to select.def
-            try ContentManager.shared.addStageToSelectDef(stageName, in: workingDir)
+            try ContentManager.shared.addStageToSelectDef(stage.collectionEntry, in: workingDir)
             
             // Reload stages to update status
             IkemenBridge.shared.loadContent()
@@ -907,7 +904,7 @@ class StageListItem: NSCollectionViewItem {
             return "\(weeks)w ago"
         } else {
             let months = Int(interval / month)
-            return "\(months)mo ago"
+            return months < 12 ? "\(months)mo ago" : "\(months / 12)y ago"
         }
     }
     

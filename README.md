@@ -19,11 +19,14 @@ Use it to build, organize, and curate your fighting game roster with the ease of
 ### Library Organization
 - **Visual Database** — Browse your collection with rich thumbnails extracted directly from sprite files (SFF)
 - **Collections System** — Create curations like "Marvel vs. Capcom 2" or "Street Fighter III" and switch between them instantly
+- **Screenpacks and Lifebars** — Mix any lifebars with any screenpack, and give each collection its own
 - **Smart Filtering** — Instantly find content by name, author, or status
 - **Toggle Content** — Enable or disable characters/stages without deleting files
 
 ### Content Ingestion
-- **Drag-and-Drop Import** — Install characters (ZIP/RAR/7z) and stages by dragging them onto the app
+- **Drag-and-Drop Import** — Drop archives or folders with characters, stages, screenpacks or lifebars, whatever their layout
+- **Checks on Install** — Points out missing files right away
+- **Safe Updates** — Files you replace go to the Trash
 - **Duplicate Detection** — Automatically identifies duplicate content and prompts for resolution
 - **Auto-Sanitization** — Cleans filenames to ensure compatibility with the engine
 - **Format Support** — Handles standard MUGEN/IKEMEN folder structures automatically
@@ -55,7 +58,7 @@ Use it to build, organize, and curate your fighting game roster with the ease of
 
 - **macOS 12.0** (Monterey) or later
 - **IKEMEN GO** installed separately — [Download from GitHub](https://github.com/ikemen-engine/Ikemen-GO/releases)
-- **For RAR, 7z and ACE archives:** command-line extractors from [Homebrew](https://brew.sh), at `/opt/homebrew/bin` (`brew install rar p7zip`; ACE needs `unace`). ZIP files and plain folders work without them.
+- **Archives:** ZIP and 7z files open without extra tools, and most RAR files should too. If one doesn't, install 7-Zip from [Homebrew](https://brew.sh) with `brew install sevenzip`. ACE files need `unace`, or extract them yourself and drop the folder.
 
 ---
 
@@ -90,7 +93,7 @@ You can help us decide! Add your request in [Issues](../../issues).
 
 ### Upcoming Features
 - 🎬 **Animated Previews** — View idle animations directly in the browser
-- 🧩 **Add-ons Browser** — Install and switch lifebars, sound packs and storyboards
+- 🧩 **More Add-ons** — Manage sound packs and storyboards
 - 🌐 **More Web Import sites** — The Safari extension supports MUGEN Archive today; MUGEN Free For All and MUGEN Fighters Guild are next
 - 📡 **Remote Management** — Manage headless IKEMEN instances
 
@@ -114,6 +117,10 @@ open "IKEMEN Lab.xcodeproj"
 
 # Build and run (⌘R)
 ```
+
+### Tests
+
+`swift test` runs the tests for everything outside the user interface, as GitHub does for each push. In Xcode, ⌘U runs them inside the app.
 
 ### Release Builds
 
@@ -143,7 +150,7 @@ $EDITOR .env
 SKIP_NOTARIZE=1 ./scripts/build-release.sh
 ```
 
-The output DMG lands at the repo root (e.g. `IKEMEN Lab-v1.0.1.dmg`).
+The output DMG lands at the repo root (e.g. `IKEMEN Lab-v1.2.0.dmg`).
 
 > **Note:** The release version comes from `MARKETING_VERSION` in the Xcode project. Bump it there, for every target, when cutting a new release.
 
