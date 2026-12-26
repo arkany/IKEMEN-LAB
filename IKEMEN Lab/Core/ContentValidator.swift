@@ -249,7 +249,7 @@ public class ContentValidator {
         }
         
         // Validate required files
-        for (key, value) in requiredFiles {
+        for (key, value) in requiredFiles.sorted(by: { $0.key < $1.key }) {
             if let ref = value {
                 let validation = validateResourceFile(
                     reference: ref,
@@ -268,7 +268,7 @@ public class ContentValidator {
         }
         
         // Validate optional files (warnings only)
-        for (key, value) in optionalFiles {
+        for (key, value) in optionalFiles.sorted(by: { $0.key < $1.key }) {
             if let ref = value {
                 let validation = validateResourceFile(
                     reference: ref,
