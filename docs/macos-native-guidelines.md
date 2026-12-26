@@ -1,6 +1,8 @@
 # macOS Native Development Guidelines
 
-Living reference for building a Mac-native emulator app. Covers AppKit patterns, Metal rendering, sandbox compliance, input handling, and accessibility.
+AppKit, input and accessibility reference.
+
+> **Note:** This was written when the project planned to embed an emulator. IKEMEN Lab now launches IKEMEN GO as a separate app, so the rendering, sandbox and input sections are background only. See [architecture.md](architecture.md) for how the app works today.
 
 ---
 
@@ -100,17 +102,6 @@ func setupDisplayLink() {
 | Prefer `presentDrawable(_:)` | Use after command buffer commit |
 
 **Target**: <16ms input-to-display at 60Hz
-
-### BGFX Integration
-
-MAME's BGFX backend supports Metal natively:
-
-```
-# Build MAME with Metal backend
-make SUBTARGET=mame OSD=sdl USE_BGFX=1 BGFX_BACKEND=metal
-```
-
-BGFX abstracts shaders—write once, run on Metal/Vulkan/OpenGL.
 
 ---
 
@@ -373,34 +364,7 @@ class MetricsManager: NSObject, MXMetricManagerSubscriber {
 
 ## Code Organization
 
-```
-IKEMEN Lab/
-├── App/
-│   ├── AppDelegate.swift
-│   ├── MainMenu.xib
-│   └── Info.plist
-├── Core/
-│   ├── MAMECore.framework/      # Wrapped MAME
-│   └── EmulatorBridge.swift     # Swift ↔ C interface
-├── Views/
-│   ├── GameWindow.swift
-│   ├── MetalView.swift
-│   └── LibraryViewController.swift
-├── Input/
-│   ├── InputManager.swift
-│   └── InputMapping.swift
-├── Library/
-│   ├── GameLibrary.swift
-│   ├── GameMetadata.swift
-│   └── LibraryStorage.swift
-├── Preferences/
-│   ├── PreferencesWindow.swift
-│   ├── FirmwarePanel.swift
-│   └── InputPanel.swift
-└── Resources/
-    ├── Assets.xcassets
-    └── Localizable.strings
-```
+See [architecture.md](architecture.md#source-layout).
 
 ---
 

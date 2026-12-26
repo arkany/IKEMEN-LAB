@@ -10,7 +10,7 @@ Use it to build, organize, and curate your fighting game roster with the ease of
 ![Swift](https://img.shields.io/badge/Swift-5.9-orange)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
-> ⚠️ **Alpha Release** — This project is in early development. Feedback welcome!
+> ⚠️ **Early release** — This project is in active development. Feedback welcome!
 
 ---
 
@@ -55,6 +55,7 @@ Use it to build, organize, and curate your fighting game roster with the ease of
 
 - **macOS 12.0** (Monterey) or later
 - **IKEMEN GO** installed separately — [Download from GitHub](https://github.com/ikemen-engine/Ikemen-GO/releases)
+- **For RAR, 7z and ACE archives:** command-line extractors from [Homebrew](https://brew.sh), at `/opt/homebrew/bin` (`brew install rar p7zip`; ACE needs `unace`). ZIP files and plain folders work without them.
 
 ---
 
@@ -85,27 +86,27 @@ Use it to build, organize, and curate your fighting game roster with the ease of
 ---
 
 ## 🗺️ Roadmap
-You can help us decide! Add your request in Issues or Discussions.
+You can help us decide! Add your request in [Issues](../../issues).
 
 ### Upcoming Features
 - 🎬 **Animated Previews** — View idle animations directly in the browser
-- 🏷️ **Auto-tagging** — Detect source game (e.g. "CvS2", "MvC") and fighting style
-- 🌐 **Web Import** — Browser extension for one-click installation
+- 🧩 **Add-ons Browser** — Install and switch lifebars, sound packs and storyboards
+- 🌐 **More Web Import sites** — The Safari extension supports MUGEN Archive today; MUGEN Free For All and MUGEN Fighters Guild are next
 - 📡 **Remote Management** — Manage headless IKEMEN instances
 
-**Vote on features!** Head to [Discussions](../../discussions) to upvote the features you want most.
+**Vote on features!** Add a 👍 to the [issues](../../issues) you want most.
 
 ---
 
 ## 🛠️ Building from Source
 
-Requires Xcode 15+ and macOS 12.0+.
+Requires Xcode 16.3+ (for GRDB 7). The built app runs on macOS 12.0+.
 
 ### Development Build
 
 ```bash
 # Clone the repo
-git clone https://github.com/yourname/ikemen-lab.git
+git clone https://github.com/arkany/ikemen-lab.git
 cd ikemen-lab
 
 # Open in Xcode
@@ -142,25 +143,25 @@ $EDITOR .env
 SKIP_NOTARIZE=1 ./scripts/build-release.sh
 ```
 
-The output DMG lands at the repo root (e.g. `IKEMEN Lab-v1.0.0.dmg`).
+The output DMG lands at the repo root (e.g. `IKEMEN Lab-v1.0.1.dmg`).
 
-> **Note:** The release version string is currently hardcoded in `scripts/build-release.sh` (`VERSION="v1.0.0"`). Bump it there when cutting a new release.
+> **Note:** The release version comes from `MARKETING_VERSION` in the Xcode project. Bump it there, for every target, when cutting a new release.
 
 ---
 
 ## 🤝 Contributing
 
-This is an early alpha — feedback and contributions are welcome!
+Feedback and contributions are welcome!
 
 - **Bug reports** → [Open an Issue](../../issues)
-- **Feature requests** → [Start a Discussion](../../discussions)
+- **Feature requests** → [Open an Issue](../../issues)
 - **Pull requests** → Fork, branch, and submit
 
 ---
 
 ## 📄 License
 
-MIT License — see [LICENSE](LICENSE) for details.
+MIT License.
 
 ---
 

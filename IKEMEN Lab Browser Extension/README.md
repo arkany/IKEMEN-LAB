@@ -18,8 +18,8 @@ Safari Web Extension for one-click installation of MUGEN characters and stages t
 ## Installation (Safari)
 
 ### Prerequisites
-- macOS 11.0 or later
-- Safari 14.0 or later
+- macOS 12.0 or later (required by IKEMEN Lab)
+- Safari 15.4 or later (first version with Manifest V3 support)
 - IKEMEN Lab installed
 
 ### Building & Installing

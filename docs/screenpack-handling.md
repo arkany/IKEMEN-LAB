@@ -34,7 +34,7 @@ data/MyScreenpack/
 | Screenpack has select.def | **Warn user**: "This screenpack includes its own roster (X chars). Your current roster (Y chars) will be preserved." |
 | Screenpack includes fonts | Auto-detect font/ folder, show in components list |
 | Slot limit exceeded | **Warn**: "Your roster has 145 chars but this screenpack shows max 60. Consider [Large screenpack] instead." |
-| Activation requested | Preview changes in "dry run" mode, backup config.json first |
+| Activation requested | Preview changes in "dry run" mode, back up `save/config.ini` first |
 
 ## Screenpack Detail Panel
 

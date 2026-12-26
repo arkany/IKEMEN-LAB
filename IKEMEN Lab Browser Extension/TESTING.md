@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-1. macOS 11.0+ with Safari 14.0+
+1. macOS 12.0+ with Safari 15.4+
 2. IKEMEN Lab installed and configured with a working directory
 3. Xcode 13.0+ for building the extension
 

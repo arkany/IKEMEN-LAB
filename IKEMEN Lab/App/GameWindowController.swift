@@ -1305,11 +1305,9 @@ class GameWindowController: NSWindowController {
         
         // Calculate storage size
         var storageBytes: Int64? = nil
-        let ikemenPath = ikemenBridge.workingDirectory?.path ?? "/Users/davidphillips/Sites/macmame/Ikemen-GO"
-        let charsPath = ikemenPath + "/chars"
-        let stagesPath = ikemenPath + "/stages"
-        
-        if let charsSize = folderSize(at: charsPath), let stagesSize = folderSize(at: stagesPath) {
+        if let ikemenPath = ikemenBridge.workingDirectory?.path,
+           let charsSize = folderSize(at: ikemenPath + "/chars"),
+           let stagesSize = folderSize(at: ikemenPath + "/stages") {
             storageBytes = charsSize + stagesSize
         }
         

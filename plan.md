@@ -52,14 +52,14 @@ All alpha tasks complete!
 |---------|--------|
 | **Light/Dark Theme** | ✅ Done |
 | **Custom Tags System** | ✅ Done |
-| **Browser Extension** | ✅ Done |
+| **Browser Extension** (Safari, MUGEN Archive only) | ✅ Done |
 | **Unregistered Content Detection** | ✅ Done |
 | **Character Cutoff Indicator** | ✅ Done |
 | **First-Run Experience** | ✅ Done |
 | **Duplicate Detection** | ✅ Done |
 | **Update Checker** | ✅ Done |
 
-### 🎉 v1.0.0 — Current Release
+### 🎉 v1.0.0 — Current Release (v1.0.1 on `main`, not yet released)
 | Feature | Status |
 |---------|--------|
 | **Collections System (Phases 1-4)** | ✅ Done |
@@ -124,7 +124,7 @@ All alpha tasks complete!
 | **Portrait Display Options** | 📋 Todo |
 | └─ Manual override per character | 📋 Todo |
 | Animated idle stance preview | 📋 Todo |
-| Content validator/fixer | 📋 Todo |
+| Content validator/fixer | 🚧 Dashboard health check done; not run at install |
 | Pre-install validation | 📋 Todo |
 | DEF file editor in character detail | 📋 Todo |
 | **Style Detection Engine** | 📋 Todo |
@@ -154,7 +154,7 @@ All alpha tasks complete!
 | ├─ Background indexing | 📋 Todo |
 | └─ Memory management | 📋 Todo |
 | **Backup & Restore** | 📋 Todo |
-| ├─ Auto-backup select.def | 📋 Todo |
+| ├─ Auto-backup select.def | ✅ On collection activation, and before the first edit in each app session |
 | ├─ Backup collections | 📋 Todo |
 | └─ Restore from backup | 📋 Todo |
 | Export/share curated sets | 📋 Todo |

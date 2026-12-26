@@ -84,22 +84,17 @@ public final class AppSettings {
     /// Check if IKEMEN GO installation is configured and valid
     public var hasValidIkemenGOInstallation: Bool {
         guard let path = ikemenGOPath else { return false }
+        return Self.isIkemenGOFolder(path)
+    }
+    
+    /// Check if a folder contains IKEMEN GO (any of its macOS builds) and its content folders
+    public static func isIkemenGOFolder(_ folder: URL) -> Bool {
         let fm = FileManager.default
-        let requiredItems = ["Ikemen_GO_MacOS", "data", "chars"]
-        for item in requiredItems {
-            if !fm.fileExists(atPath: path.appendingPathComponent(item).path) {
-                // Also check for the ARM binary
-                if item == "Ikemen_GO_MacOS" {
-                    if !fm.fileExists(atPath: path.appendingPathComponent("Ikemen_GO_MacOSARM").path) &&
-                       !fm.fileExists(atPath: path.appendingPathComponent("I.K.E.M.E.N-Go.app").path) {
-                        return false
-                    }
-                } else {
-                    return false
-                }
-            }
+        func exists(_ name: String) -> Bool {
+            fm.fileExists(atPath: folder.appendingPathComponent(name).path)
         }
-        return true
+        let engines = ["Ikemen_GO_MacOS", "Ikemen_GO_MacOSARM", "I.K.E.M.E.N-Go.app"]
+        return engines.contains(where: exists) && exists("data") && exists("chars")
     }
     
     // MARK: - Advanced Features

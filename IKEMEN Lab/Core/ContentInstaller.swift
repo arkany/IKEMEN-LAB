@@ -28,7 +28,7 @@ public final class ContentInstaller {
         guard let fileHandle = try? FileHandle(forReadingFrom: fileURL) else { return nil }
         defer { try? fileHandle.close() }
         
-        guard let headerData = try? fileHandle.read(upToCount: 8) else { return nil }
+        guard let headerData = try? fileHandle.read(upToCount: 16) else { return nil }
         let bytes = [UInt8](headerData)
         
         // ZIP: PK (0x50 0x4B)
@@ -52,6 +52,11 @@ public final class ContentInstaller {
         }
         
         return nil
+    }
+    
+    /// Whether a file is an archive the app knows, going by its contents rather than its name
+    func isArchive(_ fileURL: URL) -> Bool {
+        detectArchiveFormat(from: fileURL) != nil
     }
     
     /// Install content from an archive file (zip, rar, 7z - auto-detects character or stage)

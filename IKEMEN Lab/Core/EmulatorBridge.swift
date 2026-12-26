@@ -326,7 +326,13 @@ class IkemenBridge: ObservableObject {
     private func findEngine() {
         let fileManager = FileManager.default
         
-        // Check for bundled engine first
+        // Use the folder the user chose, if it's still there
+        if AppSettings.shared.hasValidIkemenGOInstallation, let savedPath = AppSettings.shared.ikemenGOPath {
+            setWorkingDirectory(savedPath)
+            return
+        }
+        
+        // Check for bundled engine
         if let bundledEngine = Bundle.main.url(forResource: "Ikemen_GO_MacOSARM", withExtension: nil, subdirectory: "Ikemen-GO") {
             enginePath = bundledEngine
             engineWorkingDirectory = bundledEngine.deletingLastPathComponent()
@@ -344,6 +350,7 @@ class IkemenBridge: ObservableObject {
             }
         }
         
+        #if DEBUG
         // Development fallback - look in workspace
         let devPaths = [
             URL(fileURLWithPath: "/Users/davidphillips/Sites/macmame/Ikemen-GO/I.K.E.M.E.N-Go.app/Contents/MacOS/Ikemen_GO_MacOSARM"),
@@ -358,6 +365,7 @@ class IkemenBridge: ObservableObject {
                 return
             }
         }
+        #endif
         
         print("Warning: Ikemen GO engine not found")
     }
@@ -386,7 +394,8 @@ class IkemenBridge: ObservableObject {
         let engineCharsPath = workingDir.appendingPathComponent("chars")
         
         // Parse select.def status
-        let (activeSet, disabledSet, selectDefOrder) = parseSelectDefStatus(in: workingDir)
+        let (activeSet, disabledSet) = SelectDefManager.shared.characterStatus(in: workingDir)
+        let selectDefOrder = SelectDefManager.shared.readCharacterOrder(from: workingDir)
         
         guard let charDirs = try? fileManager.contentsOfDirectory(at: engineCharsPath, includingPropertiesForKeys: [.isDirectoryKey]) else {
             return
@@ -424,14 +433,12 @@ class IkemenBridge: ObservableObject {
             
             if let defFile = targetDefFile {
                 // determine status
-                let folderName = charDir.lastPathComponent
-                let fileDefName = defFile.lastPathComponent
-                let relativePath = "\(folderName)/\(fileDefName)".lowercased()
+                let folderKey = charDir.lastPathComponent.lowercased()
                 
                 var status: ContentStatus = .unregistered
-                if activeSet.contains(relativePath) {
+                if activeSet.contains(folderKey) {
                     status = .active
-                } else if disabledSet.contains(relativePath) {
+                } else if disabledSet.contains(folderKey) {
                     status = .disabled
                 }
                 
@@ -449,14 +456,6 @@ class IkemenBridge: ObservableObject {
             // Sync the default collection with loaded characters
             let charData = sortedCharacters.map { (folder: $0.directory.lastPathComponent, def: $0.defFile.lastPathComponent) }
             CollectionStore.shared.syncDefaultCollectionCharacters(charData)
-            
-            // If the default collection is active, regenerate select.def with the new content
-            if let active = CollectionStore.shared.activeCollection, active.isDefault,
-               let workingDir = self.engineWorkingDirectory {
-                print("Default collection updated with new characters, regenerating select.def...")
-                // Regenerate directly to avoid "Collection Activated" notification
-                _ = SelectDefGenerator.writeSelectDef(for: active, ikemenPath: workingDir)
-            }
         }
         
         print("Loaded \(foundCharacters.count) characters")
@@ -468,10 +467,7 @@ class IkemenBridge: ObservableObject {
         var remaining = characters
         
         // First, add characters in select.def order
-        for name in selectDefOrder {
-            // Extract folder name from select.def entry (could be "kfm" or "kfm/kfm.def")
-            let folderName = name.components(separatedBy: "/").first ?? name
-            
+        for folderName in selectDefOrder {
             if let index = remaining.firstIndex(where: { $0.directory.lastPathComponent.lowercased() == folderName.lowercased() }) {
                 result.append(remaining[index])
                 remaining.remove(at: index)
@@ -494,7 +490,7 @@ class IkemenBridge: ObservableObject {
         let engineStagesPath = workingDir.appendingPathComponent("stages")
 
         // Parse select.def for stage status
-        let (activeSet, disabledSet) = parseSelectDefStageStatus(in: workingDir)
+        let (activeSet, disabledSet) = SelectDefManager.shared.stageStatus(in: workingDir)
         
         // Helper to determine status
         func getStatus(for defURL: URL) -> ContentStatus {
@@ -558,14 +554,6 @@ class IkemenBridge: ObservableObject {
                 }
             }
             CollectionStore.shared.syncDefaultCollectionStages(stagePaths)
-            
-            // If the default collection is active, regenerate select.def with the new content
-            if let active = CollectionStore.shared.activeCollection, active.isDefault,
-               let workingDir = self.engineWorkingDirectory {
-                print("Default collection updated with new stages, regenerating select.def...")
-                // Regenerate directly to avoid "Collection Activated" notification
-                _ = SelectDefGenerator.writeSelectDef(for: active, ikemenPath: workingDir)
-            }
         }
         
         print("Loaded \(foundStages.count) stages")
@@ -914,105 +902,5 @@ class IkemenBridge: ObservableObject {
         case .font: return fontPath
         case .sound: return soundPath
         }
-    }
-}
-
-// MARK: - Select.def Parsing Helper
-private extension IkemenBridge {
-    func parseSelectDefStatus(in workingDir: URL) -> (active: Set<String>, disabled: Set<String>, order: [String]) {
-        let selectDefPath = workingDir.appendingPathComponent("data/select.def")
-        var active = Set<String>()
-        var disabled = Set<String>()
-        var order: [String] = []
-        
-        guard let content = try? String(contentsOf: selectDefPath, encoding: .utf8) else {
-            return (active, disabled, order)
-        }
-        
-        var inChars = false
-        for line in content.components(separatedBy: .newlines) {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.isEmpty { continue }
-            
-            if trimmed.lowercased().hasPrefix("[characters]") {
-                inChars = true
-                continue
-            } else if trimmed.hasPrefix("[") && !trimmed.lowercased().hasPrefix("[characters]") {
-                inChars = false
-            }
-            
-            if inChars {
-                let isCommented = trimmed.hasPrefix(";")
-                let cleanLine = isCommented ? String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces) : trimmed
-                let components = cleanLine.components(separatedBy: ",")
-                guard let rawName = components.first?.trimmingCharacters(in: .whitespaces), 
-                      !rawName.isEmpty, 
-                      rawName.lowercased() != "empty",
-                      rawName.lowercased() != "random",
-                      rawName.lowercased() != "randomselect" else { continue }
-                
-                // Normalize to "folder/file.def"
-                var normalized: String
-                if rawName.contains("/") {
-                    normalized = rawName.lowercased()
-                } else {
-                    normalized = "\(rawName.lowercased())/\(rawName.lowercased()).def"
-                }
-
-                // Append .def if missing
-                if !normalized.hasSuffix(".def") {
-                     normalized += ".def"
-                }
-                
-                if isCommented {
-                    disabled.insert(normalized)
-                } else {
-                    active.insert(normalized)
-                    order.append(rawName)
-                }
-            }
-        }
-        return (active, disabled, order)
-    }
-
-    func parseSelectDefStageStatus(in workingDir: URL) -> (active: Set<String>, disabled: Set<String>) {
-        let selectDefPath = workingDir.appendingPathComponent("data/select.def")
-        var active = Set<String>()
-        var disabled = Set<String>()
-        
-        guard let content = try? String(contentsOf: selectDefPath, encoding: .utf8) else {
-            return (active, disabled)
-        }
-        
-        var inStages = false
-        for line in content.components(separatedBy: .newlines) {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.isEmpty { continue }
-            
-            if trimmed.lowercased().hasPrefix("[extrastages]") {
-                inStages = true
-                continue
-            } else if trimmed.hasPrefix("[") && !trimmed.lowercased().hasPrefix("[extrastages]") {
-                inStages = false
-            }
-            
-            if inStages {
-                let isCommented = trimmed.hasPrefix(";")
-                let cleanLine = isCommented ? String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces) : trimmed
-                
-                let components = cleanLine.components(separatedBy: ",")
-                guard let rawPath = components.first?.trimmingCharacters(in: .whitespaces), 
-                      !rawPath.isEmpty else { continue }
-                
-                let normalized = rawPath.replacingOccurrences(of: "\\", with: "/").lowercased()
-                
-                if isCommented {
-                    disabled.insert(normalized)
-                } else {
-                    active.insert(normalized)
-                }
-            }
-        }
-        return (active, disabled)
     }
 }

@@ -1666,25 +1666,7 @@ class FirstRunView: NSView {
     // MARK: - Validation
     
     private func validateFolder(_ url: URL) {
-        let fm = FileManager.default
-        
-        // Check for required files/folders
-        let requiredItems = [
-            "Ikemen_GO_MacOS",
-            "data",
-            "chars"
-        ]
-        
-        var isValid = true
-        for item in requiredItems {
-            let itemPath = url.appendingPathComponent(item).path
-            if !fm.fileExists(atPath: itemPath) {
-                isValid = false
-                break
-            }
-        }
-        
-        if isValid {
+        if AppSettings.isIkemenGOFolder(url) {
             selectedFolderPath = url
             isValidated = true
             
@@ -1696,7 +1678,7 @@ class FirstRunView: NSView {
             // Try to detect version
             let version = detectVersion(at: url)
             if let versionLabel = successState.viewWithTag(101) as? NSTextField {
-                versionLabel.stringValue = version.isEmpty ? "Version detected" : "\(version) detected"
+                versionLabel.stringValue = version.isEmpty ? "IKEMEN GO detected" : "\(version) detected"
             }
             
             // Show success state and shrink container
@@ -1718,7 +1700,7 @@ class FirstRunView: NSView {
             // Show error (invalid folder)
             let alert = NSAlert()
             alert.messageText = "Invalid IKEMEN GO Folder"
-            alert.informativeText = "The selected folder doesn't appear to be a valid IKEMEN GO installation. Please select a folder containing Ikemen_GO_MacOS, data, and chars folders."
+            alert.informativeText = "The selected folder doesn't appear to be a valid IKEMEN GO installation. Please select the folder that contains the IKEMEN GO app and its data and chars folders."
             alert.alertStyle = .warning
             alert.runModal()
         }
@@ -1735,7 +1717,7 @@ class FirstRunView: NSView {
             }
         }
         
-        return "v0.99.x"
+        return ""
     }
     
     // MARK: - Content Detection
