@@ -33,8 +33,8 @@ class CollectionStore: ObservableObject {
         try? FileManager.default.createDirectory(at: collectionsDirectory, withIntermediateDirectories: true)
         
         // Load collections
-        loadCollections()
         loadActiveCollectionId()
+        loadCollections()
         
         // Ensure default collection exists
         ensureDefaultCollection()
@@ -297,13 +297,27 @@ class CollectionStore: ObservableObject {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         
-        collections = files
+        let saved = files
             .filter { $0.pathExtension == "json" }
             .compactMap { url -> Collection? in
                 guard let data = try? Data(contentsOf: url) else { return nil }
                 return try? decoder.decode(Collection.self, from: data)
             }
             .sorted { $0.createdAt < $1.createdAt }
+        
+        collections = Self.withSingleDefault(saved, activeId: activeCollectionId).map {
+            var collection = $0
+            collection.isActive = collection.id == activeCollectionId
+            return collection
+        }
+    }
+    
+    /// Earlier versions could leave several default collections behind. They all mirror the library,
+    /// so show the active or latest one. The others' files stay where they are.
+    static func withSingleDefault(_ collections: [Collection], activeId: UUID?) -> [Collection] {
+        let defaults = collections.filter(\.isDefault)
+        let kept = defaults.first { $0.id == activeId } ?? defaults.max { $0.modifiedAt < $1.modifiedAt }
+        return collections.filter { !$0.isDefault || $0.id == kept?.id }
     }
     
     private func loadActiveCollectionId() {

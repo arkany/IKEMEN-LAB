@@ -103,7 +103,7 @@ class ScreenpackPickerSheet: NSViewController {
         
         // Collection view
         let layout = NSCollectionViewFlowLayout()
-        layout.itemSize = NSSize(width: 180, height: 60)
+        layout.itemSize = NSSize(width: 268, height: 60)
         layout.minimumInteritemSpacing = 8
         layout.minimumLineSpacing = 8
         layout.sectionInset = NSEdgeInsets(top: 8, left: 8, bottom: 8, right: 8)

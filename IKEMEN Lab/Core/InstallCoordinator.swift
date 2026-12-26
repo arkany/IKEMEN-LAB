@@ -239,7 +239,8 @@ final class InstallCoordinator {
         let alert = NSAlert()
         alert.messageText = "Duplicate Content"
         alert.informativeText = "'\(name)' is already installed. Do you want to overwrite it? The old version goes to the Trash."
-        alert.addButton(withTitle: "Overwrite")
+        // Return shouldn't replace anything by accident
+        alert.addButton(withTitle: "Overwrite").keyEquivalent = ""
         alert.addButton(withTitle: "Cancel")
         alert.alertStyle = .warning
         

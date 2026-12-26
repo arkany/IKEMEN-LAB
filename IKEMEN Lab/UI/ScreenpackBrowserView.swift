@@ -248,14 +248,7 @@ class ScreenpackBrowserView: NSView {
     /// Get screenpack for a given index path (handles sections in list mode)
     private func screenpack(at indexPath: IndexPath) -> ScreenpackInfo {
         if viewMode == .list {
-            // Handle case where active section is empty
-            if activeScreenpacks.isEmpty {
-                return inactiveScreenpacks[indexPath.item]
-            } else if indexPath.section == 0 {
-                return activeScreenpacks[indexPath.item]
-            } else {
-                return inactiveScreenpacks[indexPath.item]
-            }
+            return indexPath.section == 0 ? activeScreenpacks[indexPath.item] : inactiveScreenpacks[indexPath.item]
         } else {
             return screenpacks[indexPath.item]
         }
@@ -282,25 +275,15 @@ extension ScreenpackBrowserView: NSCollectionViewDataSource {
         // List view: 2 sections (Active, All Add-ons)
         // Grid view: 1 section (flat list)
         if viewMode == .list {
-            // Only show sections that have items
-            var count = 0
-            if !activeScreenpacks.isEmpty { count += 1 }
-            if !inactiveScreenpacks.isEmpty { count += 1 }
-            return max(1, count)  // At least 1 to avoid issues
+            // Empty ones hide their header, because leaving them out left stale headers behind
+            return 2
         }
         return 1
     }
     
     func collectionView(_ collectionView: NSCollectionView, numberOfItemsInSection section: Int) -> Int {
         if viewMode == .list {
-            // Determine which section this is based on available data
-            if activeScreenpacks.isEmpty {
-                return inactiveScreenpacks.count
-            } else if section == 0 {
-                return activeScreenpacks.count
-            } else {
-                return inactiveScreenpacks.count
-            }
+            return section == 0 ? activeScreenpacks.count : inactiveScreenpacks.count
         }
         return screenpacks.count
     }
@@ -333,15 +316,7 @@ extension ScreenpackBrowserView: NSCollectionViewDataSource {
         
         let header = collectionView.makeSupplementaryView(ofKind: NSCollectionView.elementKindSectionHeader, withIdentifier: ScreenpackSectionHeader.identifier, for: indexPath) as! ScreenpackSectionHeader
         
-        // Determine section title
-        let title: String
-        if activeScreenpacks.isEmpty {
-            title = "All Add-ons"
-        } else if indexPath.section == 0 {
-            title = "Active"
-        } else {
-            title = "All Add-ons"
-        }
+        let title = indexPath.section == 0 ? "Active" : "All Add-ons"
         
         header.configure(title: title)
         return header
@@ -365,7 +340,8 @@ extension ScreenpackBrowserView: NSCollectionViewDelegateFlowLayout {
     
     func collectionView(_ collectionView: NSCollectionView, layout collectionViewLayout: NSCollectionViewLayout, referenceSizeForHeaderInSection section: Int) -> NSSize {
         // Only show headers in list mode
-        if viewMode == .list {
+        let items = section == 0 ? activeScreenpacks : inactiveScreenpacks
+        if viewMode == .list, !items.isEmpty {
             return NSSize(width: collectionView.bounds.width, height: sectionHeaderHeight)
         }
         return .zero
@@ -640,7 +616,7 @@ class ScreenpackGridItem: NSCollectionViewItem {
     func configure(with screenpack: ScreenpackInfo, currentRosterSize: Int = 0) {
         currentScreenpack = screenpack
         nameLabel.stringValue = screenpack.name
-        authorLabel.stringValue = screenpack.author
+        authorLabel.stringValue = screenpack.lifebarsPath == nil ? screenpack.author : "Lifebars · \(screenpack.author)"
         
         // Placeholder initial
         if let firstChar = screenpack.name.first?.uppercased() {
@@ -912,8 +888,8 @@ class ScreenpackListItem: NSCollectionViewItem {
         resolutionLabel.alignment = .right
         containerView.addSubview(resolutionLabel)
         
-        // Action button (Load/Settings)
-        actionButton = NSButton(title: "Load", target: self, action: #selector(actionButtonClicked))
+        // Action button 
+        actionButton = NSButton(title: "Activate", target: self, action: #selector(actionButtonClicked))
         actionButton.translatesAutoresizingMaskIntoConstraints = false
         actionButton.bezelStyle = .inline
         actionButton.isBordered = false
@@ -982,7 +958,7 @@ class ScreenpackListItem: NSCollectionViewItem {
             // Meta info on right (version/resolution stacked)
             versionLabel.trailingAnchor.constraint(equalTo: actionButton.leadingAnchor, constant: -24),
             versionLabel.topAnchor.constraint(equalTo: containerView.topAnchor, constant: 14),
-            versionLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 50),
+            versionLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 64),
             
             resolutionLabel.trailingAnchor.constraint(equalTo: versionLabel.trailingAnchor),
             resolutionLabel.topAnchor.constraint(equalTo: versionLabel.bottomAnchor, constant: 2),
@@ -1181,7 +1157,7 @@ class ScreenpackListItem: NSCollectionViewItem {
         activeBadge.isHidden = true
         warningLabel.stringValue = ""
         warningBadge.isHidden = true
-        actionButton.title = "Load"
+        actionButton.title = "Activate"
         currentScreenpack = nil
         isHovered = false
         isSelected = false

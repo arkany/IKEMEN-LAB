@@ -47,6 +47,37 @@ struct Collection: Codable, Identifiable, Hashable {
     }
 }
 
+// MARK: - Reading Saved Collections
+
+extension Collection {
+    /// Files from earlier versions lack newer fields, and must still open
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        func value<T: Decodable>(_ key: CodingKeys, or fallback: T) throws -> T {
+            try values.decodeIfPresent(T.self, forKey: key) ?? fallback
+        }
+        
+        id = try values.decode(UUID.self, forKey: .id)
+        name = try values.decode(String.self, forKey: .name)
+        icon = try value(.icon, or: "folder.fill")
+        characters = try value(.characters, or: [])
+        stages = try value(.stages, or: [])
+        screenpackPath = try values.decodeIfPresent(String.self, forKey: .screenpackPath)
+        lifebarsPath = try values.decodeIfPresent(String.self, forKey: .lifebarsPath)
+        fonts = try value(.fonts, or: [])
+        sounds = try value(.sounds, or: [])
+        isDefault = try value(.isDefault, or: false)
+        isActive = try value(.isActive, or: false)
+        createdAt = try value(.createdAt, or: Date())
+        modifiedAt = try value(.modifiedAt, or: createdAt)
+        isSmartCollection = try value(.isSmartCollection, or: false)
+        smartRules = try values.decodeIfPresent([FilterRule].self, forKey: .smartRules)
+        smartRuleOperator = try values.decodeIfPresent(RuleOperator.self, forKey: .smartRuleOperator)
+        includeCharacters = try values.decodeIfPresent(Bool.self, forKey: .includeCharacters)
+        includeStages = try values.decodeIfPresent(Bool.self, forKey: .includeStages)
+    }
+}
+
 // MARK: - RuleOperator
 
 /// How to combine multiple filter rules

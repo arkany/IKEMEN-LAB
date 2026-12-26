@@ -91,7 +91,8 @@ struct WebInstallRequest {
         let origin: String
         switch source {
         case .file:
-            origin = "The file is “\(fileName)”."
+            let site = URL(string: metadata.sourceUrl)?.host.map { " The link says it comes from \($0)." } ?? ""
+            origin = "The file is “\(fileName)”.\(site)"
         case .download(let url):
             origin = "It will be downloaded from \(url.host ?? "an unknown site")."
         }

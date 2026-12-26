@@ -128,13 +128,9 @@ class NewCollectionSheet: NSView {
         nameField.placeholderString = "My Collection"
         nameField.font = DesignFonts.body(size: 14)
         nameField.textColor = DesignColors.textPrimary
-        nameField.backgroundColor = DesignColors.inputBackground
+        nameField.drawsBackground = false
         nameField.isBordered = false
         nameField.focusRingType = .none
-        nameField.wantsLayer = true
-        nameField.layer?.cornerRadius = 8
-        nameField.layer?.borderWidth = 1
-        nameField.layer?.borderColor = DesignColors.borderSubtle.cgColor
         
         // Add padding
         let paddedField = NSView()

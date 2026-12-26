@@ -374,22 +374,25 @@ class SettingsView: NSView {
         }
         let backups = RosterSwitcher.backups(in: folder)
         guard !backups.isEmpty else {
-            showAlert("No backups yet", detail: "The app makes one each time it changes your roster.")
+            showAlert("No backups yet", detail: "The app makes one before it first changes your roster.")
             return
         }
         
         let formatter = DateFormatter()
         formatter.dateStyle = .medium
-        formatter.timeStyle = .short
+        formatter.timeStyle = .medium
         formatter.doesRelativeDateFormatting = true
         
         // Menu items instead of titles, because a popup drops titles it already has
         let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 380, height: 26))
         for backup in backups {
             let characters = backup.characterCount == 1 ? "1 character" : "\(backup.characterCount) characters"
-            let title = [formatter.string(from: backup.date), characters, backup.collectionName].compactMap { $0 }.joined(separator: " · ")
+            let title = [formatter.string(from: backup.date), characters, backup.collectionName.map { "Collection: \($0)" }].compactMap { $0 }.joined(separator: " · ")
             popup.menu?.addItem(NSMenuItem(title: title, action: nil, keyEquivalent: ""))
         }
+        
+        // A collection's roster would replace the main one, so don't suggest it
+        popup.selectItem(at: backups.firstIndex { $0.collectionName == nil } ?? 0)
         
         let alert = NSAlert()
         alert.messageText = "Restore a roster backup"

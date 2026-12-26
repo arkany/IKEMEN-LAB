@@ -65,6 +65,8 @@ class CollectionEditorView: NSView {
     private var addCharactersButton: NSButton!
     private var rosterCollectionView: NSCollectionView!
     private var rosterContainerView: NSView!
+    private lazy var emptyRosterLabel = makeEmptyLabel("No characters yet", in: rosterContainerView)
+    private lazy var emptyStagesLabel = makeEmptyLabel("No stages yet", in: stagesContainerView)
     private var rosterHeightConstraint: NSLayoutConstraint?
     
     // Stages Section
@@ -640,7 +642,7 @@ class CollectionEditorView: NSView {
     
     private func setupLifebarsSection() {
         // Section header
-        let lifebarsHeaderLabel = NSTextField(labelWithString: "LIFE BARS")
+        let lifebarsHeaderLabel = NSTextField(labelWithString: "LIFEBARS")
         lifebarsHeaderLabel.translatesAutoresizingMaskIntoConstraints = false
         lifebarsHeaderLabel.font = DesignFonts.label(size: 11)
         lifebarsHeaderLabel.textColor = DesignColors.textTertiary
@@ -885,6 +887,9 @@ class CollectionEditorView: NSView {
             lifebarsDescLabel.stringValue = "Included with the screenpack"
         }
         
+        emptyRosterLabel.isHidden = !displayCharacters.isEmpty
+        emptyStagesLabel.isHidden = !displayStages.isEmpty
+        
         // For smart collections, hide the add buttons since content is dynamic
         let isSmartCollection = collection.isSmartCollection
         addCharactersButton.isHidden = isSmartCollection
@@ -898,6 +903,19 @@ class CollectionEditorView: NSView {
         
         // Update scroll view heights based on content
         updateCollectionViewHeights()
+    }
+    
+    private func makeEmptyLabel(_ text: String, in container: NSView) -> NSTextField {
+        let label = NSTextField(labelWithString: text)
+        label.translatesAutoresizingMaskIntoConstraints = false
+        label.font = DesignFonts.body(size: 13)
+        label.textColor = DesignColors.textTertiary
+        container.addSubview(label)
+        NSLayoutConstraint.activate([
+            label.centerXAnchor.constraint(equalTo: container.centerXAnchor),
+            label.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+        ])
+        return label
     }
     
     private func updateCollectionViewHeights() {

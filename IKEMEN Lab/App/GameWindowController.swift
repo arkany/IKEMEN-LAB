@@ -744,6 +744,7 @@ class GameWindowController: NSWindowController {
     
     private func selectNavItem(_ item: NavItem?) {
         selectedNavItem = item
+        if item != nil { collectionsSidebarSection?.deselectAll() }
         
         let unselectedTextColor = AppSettings.shared.useLightTheme ? DesignColors.textTertiary : DesignColors.textSecondary
         
@@ -1220,7 +1221,7 @@ class GameWindowController: NSWindowController {
     private func updateDashboardStats() {
         guard dashboardView != nil, ikemenBridge != nil else { return }
         dashboardView?.updateStats(
-            characters: ikemenBridge.characters.count,
+            characters: ikemenBridge.characters.filter { $0.status == .active }.count,
             stages: ikemenBridge.stages.count,
             storageBytes: librarySize
         )

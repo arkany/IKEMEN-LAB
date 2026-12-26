@@ -904,7 +904,7 @@ class StageListItem: NSCollectionViewItem {
             return "\(weeks)w ago"
         } else {
             let months = Int(interval / month)
-            return "\(months)mo ago"
+            return months < 12 ? "\(months)mo ago" : "\(months / 12)y ago"
         }
     }
     
