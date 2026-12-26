@@ -150,7 +150,7 @@ $EDITOR .env
 SKIP_NOTARIZE=1 ./scripts/build-release.sh
 ```
 
-The output DMG lands at the repo root (e.g. `IKEMEN Lab-v1.0.1.dmg`).
+The output DMG lands at the repo root (e.g. `IKEMEN Lab-v1.2.0.dmg`).
 
 > **Note:** The release version comes from `MARKETING_VERSION` in the Xcode project. Bump it there, for every target, when cutting a new release.
 
