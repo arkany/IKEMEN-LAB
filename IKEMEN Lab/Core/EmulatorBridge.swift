@@ -326,6 +326,11 @@ class IkemenBridge: ObservableObject {
             stages: library.stages.map(\.collectionEntry)
         )
         CollectionStore.shared.refreshSmartCollections()
+        if let folder = workingDirectory, CollectionStore.shared.activeCollection?.isDefault == true,
+           !RosterSwitcher.isMainRosterSetAside(in: folder) {
+            // The person can change these outside the app too
+            rememberMainLook(in: folder)
+        }
         NotificationCenter.default.post(name: .libraryLoaded, object: nil)
     }
     
@@ -511,11 +516,15 @@ class IkemenBridge: ObservableObject {
         try ActiveScreenpack.activate(path, in: workingDir)
     }
     
+    /// Note the screenpack and lifebars in use as the main roster's
     private func rememberMainLook(in workingDir: URL) {
         guard var main = CollectionStore.shared.collections.first(where: { $0.isDefault }) else { return }
         let path = ActiveScreenpack.path(in: workingDir)
-        main.screenpackPath = path.hasSuffix("/system.def") ? String(path.dropLast("/system.def".count)) : path
-        main.lifebarsPath = Lifebars.isCustomized(in: workingDir) ? Lifebars.activePath(in: workingDir) : nil
+        let screenpackPath = path.hasSuffix("/system.def") ? String(path.dropLast("/system.def".count)) : path
+        let lifebarsPath = Lifebars.isCustomized(in: workingDir) ? Lifebars.activePath(in: workingDir) : nil
+        guard (main.screenpackPath, main.lifebarsPath) != (screenpackPath, lifebarsPath) else { return }
+        main.screenpackPath = screenpackPath
+        main.lifebarsPath = lifebarsPath
         CollectionStore.shared.update(main)
     }
     

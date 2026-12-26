@@ -146,6 +146,8 @@ class ScreenpackPickerSheet: NSViewController {
         clearButton.isBordered = false
         clearButton.font = DesignFonts.body(size: 13)
         clearButton.contentTintColor = DesignColors.textSecondary
+        // The main roster is what the others default to, so it needs a screenpack of its own
+        clearButton.isHidden = kind == .screenpack && collection.isDefault
         footerView.addSubview(clearButton)
         
         // Layout

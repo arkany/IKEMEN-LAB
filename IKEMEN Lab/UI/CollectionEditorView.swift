@@ -816,6 +816,14 @@ class CollectionEditorView: NSView {
             }
             .store(in: &cancellables)
         
+        // Names of screenpacks and lifebars come from the library
+        NotificationCenter.default.publisher(for: .libraryLoaded)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.refreshIfNeeded()
+            }
+            .store(in: &cancellables)
+        
         CollectionStore.shared.$activeCollectionId
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
@@ -862,9 +870,6 @@ class CollectionEditorView: NSView {
             let screenpack = bridge.screenpacks.first { $0.collectionPath == path }
             screenpackLabel.stringValue = screenpack?.name ?? URL(fileURLWithPath: path).lastPathComponent
             screenpackDescLabel.stringValue = screenpack?.resolutionString ?? "Not found in your game folder"
-        } else if collection.isDefault {
-            screenpackLabel.stringValue = bridge.screenpacks.first { $0.isActive }?.name ?? "Default"
-            screenpackDescLabel.stringValue = "The one the game uses now"
         } else {
             screenpackLabel.stringValue = "Default"
             screenpackDescLabel.stringValue = "Same as the main roster"

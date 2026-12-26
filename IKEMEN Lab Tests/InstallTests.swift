@@ -174,6 +174,24 @@ final class InstallTests: XCTestCase {
         XCTAssertTrue(exists("outside.txt"))
     }
     
+    #if os(macOS)
+    func testOpensZipAnd7zWithTheirNamesMixedUp() throws {
+        for (format, name) in [("zip", "ken.rar"), ("7zip", "ryu.zip")] {
+            let character = String(name.dropLast(4))
+            try addCharacter(character, in: "\(format)/\(character)")
+            let tar = Process()
+            tar.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
+            tar.arguments = ["--format", format, "-cf", folder.appendingPathComponent(name).path,
+                             "-C", folder.appendingPathComponent(format).path, character]
+            try tar.run()
+            tar.waitUntilExit()
+            XCTAssertEqual(tar.terminationStatus, 0)
+            
+            XCTAssertEqual(try install(name).items.map(\.entry), [character])
+        }
+    }
+    #endif
+    
     func testSaysWhenAFileIsNoArchive() throws {
         try write("<html>", to: "page.zip")
         XCTAssertThrowsError(try install("page.zip"))
