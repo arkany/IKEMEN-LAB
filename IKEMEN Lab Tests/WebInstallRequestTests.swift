@@ -75,4 +75,23 @@ final class WebInstallRequestTests: XCTestCase {
         XCTAssertNotEqual(first, second)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: first.path), [])
     }
+    
+    func testRecognizesArchivesByContent() throws {
+        let folder = try WebInstallRequest.makeDownloadFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let headers: [String: [UInt8]] = [
+            "zip": [0x50, 0x4B, 0x03, 0x04],
+            "rar": [0x52, 0x61, 0x72, 0x21, 0x1A, 0x07],
+            "7z": [0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C],
+            "ace": [0, 0, 0, 0, 0, 0, 0] + Array("**ACE**".utf8)
+        ]
+        for (name, header) in headers {
+            let file = folder.appendingPathComponent(name)
+            try Data(header + [UInt8](repeating: 0, count: 32)).write(to: file)
+            XCTAssertTrue(ContentInstaller.shared.isArchive(file), name)
+        }
+        let page = folder.appendingPathComponent("page.zip")
+        try Data("<!DOCTYPE html><html>".utf8).write(to: page)
+        XCTAssertFalse(ContentInstaller.shared.isArchive(page))
+    }
 }
