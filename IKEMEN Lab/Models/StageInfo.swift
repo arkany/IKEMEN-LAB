@@ -47,6 +47,23 @@ public struct StageInfo: Identifiable, Hashable {
         }
     }
     
+    /// How collections refer to this stage: its path below stages/ without the extension,
+    /// such as "Bifrost" or "Asgard/Bifrost"
+    var collectionEntry: String {
+        let folder = defFile.deletingLastPathComponent().lastPathComponent
+        return folder.lowercased() == "stages" ? id : "\(folder)/\(id)"
+    }
+    
+    /// Whether a collection's stage entry means this stage. Entries from earlier
+    /// versions can be a file name or just the folder name.
+    func matches(collectionEntry entry: String) -> Bool {
+        var name = entry.lowercased()
+        if name.hasSuffix(".def") { name.removeLast(4) }
+        if name == collectionEntry.lowercased() || name == id.lowercased() { return true }
+        let folder = defFile.deletingLastPathComponent().lastPathComponent.lowercased()
+        return folder != "stages" && name == folder
+    }
+    
     /// Load preview image from stage SFF (background sprite)
     public func loadPreviewImage() -> NSImage? {
         guard let sff = sffFile else { return nil }

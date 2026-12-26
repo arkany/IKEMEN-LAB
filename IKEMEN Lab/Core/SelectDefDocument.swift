@@ -170,6 +170,24 @@ struct SelectDefDocument {
         return start < end ? start..<end : nil
     }
     
+    /// Text of an entry's line as it reads when enabled, including its options
+    func enabledText(of entry: Entry) -> String {
+        String(lines[entry.lineIndex].text.drop { $0.isWhitespace || $0 == ";" })
+    }
+    
+    /// Everything outside the character and stage lists, such as [Options], with its headers
+    var otherSections: String {
+        var result = ""
+        var isKept = false
+        for line in lines {
+            if let name = Self.sectionName(of: line.text) {
+                isKept = name != Self.charactersSection && name != Self.stagesSection
+            }
+            if isKept { result += line.text + "\n" }
+        }
+        return result.trimmingCharacters(in: .newlines)
+    }
+    
     // MARK: - Editing
     
     mutating func setDisabled(_ disabled: Bool, for entry: Entry) {

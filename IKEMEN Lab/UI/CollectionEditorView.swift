@@ -1718,20 +1718,8 @@ class StageEntryItem: NSCollectionViewItem {
         let normalizedFolder = folder.lowercased().hasSuffix(".def")
             ? String(folder.dropLast(4))
             : folder
-        let needle = normalizedFolder.lowercased()
 
-        // Look up stage info, trying several keys because stored folder strings
-        // can be the DEF id (loose stages), the parent folder name (subfolder
-        // stages), or even the raw .def filename. Match against stage.id,
-        // stage.name, and the .def filename minus extension so all variants
-        // resolve to the same StageInfo.
-        let stageInfo = IkemenBridge.shared.stages.first(where: { stage in
-            if stage.id.lowercased() == needle { return true }
-            if stage.name.lowercased() == needle { return true }
-            let defBase = stage.defFile.deletingPathExtension().lastPathComponent.lowercased()
-            if defBase == needle { return true }
-            return false
-        })
+        let stageInfo = IkemenBridge.shared.stages.first { $0.matches(collectionEntry: folder) }
 
         nameLabel.stringValue = stageInfo?.name ?? normalizedFolder
 

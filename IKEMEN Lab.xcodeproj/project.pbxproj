@@ -63,6 +63,7 @@
 		10EEA1582F26FD4F00830402 /* SmartCollectionEvaluator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10EEA1572F26FD4F00830402 /* SmartCollectionEvaluator.swift */; };
 		14910F53F998502C2CCD05B8 /* IkemenConfigManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95A75C92E232178FEC5DE90B /* IkemenConfigManager.swift */; };
 		5E1ECDEF0000000000000001 /* SelectDefDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E1ECDEF0000000000000002 /* SelectDefDocument.swift */; };
+		0C4FA267B4EC875BA37D70B6 /* RosterSwitcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 536D007E61215DAF49B5BF49 /* RosterSwitcher.swift */; };
 		D664B0E15B4DFE830CBA62EF /* WebInstallRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BA38F6F35EC44A0EA2D0505 /* WebInstallRequest.swift */; };
 		37A35B341C15EADE42E4C2B1 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F8E695A0150F04546E3CDC1 /* SettingsView.swift */; };
 		62F4F4F7F11281A24BCAA9DA /* NSView+Extensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65E03B88FD951DECC8B17707 /* NSView+Extensions.swift */; };
@@ -188,6 +189,7 @@
 		9445A109AE6E8AD8298B48CD /* ClickBlockingView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ClickBlockingView.swift; sourceTree = "<group>"; };
 		95A75C92E232178FEC5DE90B /* IkemenConfigManager.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = IkemenConfigManager.swift; sourceTree = "<group>"; };
 		5E1ECDEF0000000000000002 /* SelectDefDocument.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SelectDefDocument.swift; sourceTree = "<group>"; };
+		536D007E61215DAF49B5BF49 /* RosterSwitcher.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RosterSwitcher.swift; sourceTree = "<group>"; };
 		8BA38F6F35EC44A0EA2D0505 /* WebInstallRequest.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WebInstallRequest.swift; sourceTree = "<group>"; };
 		AD392812FFE90EA3F39540C4 /* ContentInstaller.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ContentInstaller.swift; sourceTree = "<group>"; };
 		ADBD0947AC018EE874785583 /* StageCreationController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StageCreationController.swift; sourceTree = "<group>"; };
@@ -352,6 +354,7 @@
 				6672FA5211E3F03652E582A6 /* SelectDefManager.swift */,
 				95A75C92E232178FEC5DE90B /* IkemenConfigManager.swift */,
 				5E1ECDEF0000000000000002 /* SelectDefDocument.swift */,
+				536D007E61215DAF49B5BF49 /* RosterSwitcher.swift */,
 				8BA38F6F35EC44A0EA2D0505 /* WebInstallRequest.swift */,
 				9037840D838D16B23F95A4B7 /* VRAMMonitor.swift */,
 				3DE3F828A5F0D274B53C8757 /* InstallCoordinator.swift */,
@@ -638,6 +641,7 @@
 				B385157FAC0DF745B08CCCB1 /* SelectDefManager.swift in Sources */,
 				14910F53F998502C2CCD05B8 /* IkemenConfigManager.swift in Sources */,
 				5E1ECDEF0000000000000001 /* SelectDefDocument.swift in Sources */,
+				0C4FA267B4EC875BA37D70B6 /* RosterSwitcher.swift in Sources */,
 				D664B0E15B4DFE830CBA62EF /* WebInstallRequest.swift in Sources */,
 				0F96BC7A3362796A46454EFF /* VRAMMonitor.swift in Sources */,
 				BDADD9E8320431A34CD085F4 /* InstallCoordinator.swift in Sources */,

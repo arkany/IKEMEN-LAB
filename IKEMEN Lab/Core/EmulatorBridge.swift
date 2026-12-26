@@ -274,8 +274,9 @@ class IkemenBridge: ObservableObject {
             // Future: Show alert to user? For now proceed but log it.
         }
         
-        // Generate select.def
-        let result = SelectDefGenerator.writeSelectDef(for: collection, ikemenPath: engineDir)
+        // Swap in the collection's roster
+        let mainName = CollectionStore.shared.collections.first { $0.isDefault }?.name ?? ""
+        let result = Result { try RosterSwitcher.activate(collection, in: engineDir, mainName: mainName) }
         
         switch result {
         case .success:
@@ -449,12 +450,16 @@ class IkemenBridge: ObservableObject {
         
         // Sort characters according to select.def order
         let sortedCharacters = sortCharactersBy(selectDefOrder: selectDefOrder, characters: foundCharacters)
+        let mainOrder = SelectDefManager.shared.readMainCharacterOrder(from: workingDir)
+        let mainRosterCharacters = mainOrder == selectDefOrder
+            ? sortedCharacters
+            : sortCharactersBy(selectDefOrder: mainOrder, characters: foundCharacters)
         
         DispatchQueue.main.async {
             self.characters = sortedCharacters
             
-            // Sync the default collection with loaded characters
-            let charData = sortedCharacters.map { (folder: $0.directory.lastPathComponent, def: $0.defFile.lastPathComponent) }
+            // Sync the default collection with loaded characters, in the main roster's order
+            let charData = mainRosterCharacters.map { (folder: $0.directory.lastPathComponent, def: $0.defFile.lastPathComponent) }
             CollectionStore.shared.syncDefaultCollectionCharacters(charData)
         }
         
@@ -543,17 +548,7 @@ class IkemenBridge: ObservableObject {
             self.stages = sortedStages
             
             // Sync default collection
-            let stagePaths = sortedStages.map { stage -> String in
-                let path = stage.defFile
-                // If parent is "stages", return just filename (e.g. "my_stage.def")
-                // If parent is subfolder, return subfolder name (e.g. "MyStage")
-                if path.deletingLastPathComponent().lastPathComponent == "stages" {
-                    return path.lastPathComponent
-                } else {
-                    return path.deletingLastPathComponent().lastPathComponent
-                }
-            }
-            CollectionStore.shared.syncDefaultCollectionStages(stagePaths)
+            CollectionStore.shared.syncDefaultCollectionStages(sortedStages.map(\.collectionEntry))
         }
         
         print("Loaded \(foundStages.count) stages")

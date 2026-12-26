@@ -67,6 +67,13 @@ public final class SelectDefManager {
         try "[Characters]\n\n[ExtraStages]\n".write(to: url, atomically: true, encoding: .utf8)
     }
     
+    /// The roster the game uses, plus the main roster while a collection stands in for it
+    private func rosterFiles(in workingDir: URL) -> [URL] {
+        let active = mainSelectDef(in: workingDir)
+        let main = RosterSwitcher.mainRoster(in: workingDir)
+        return main == active ? [active] : [active, main]
+    }
+    
     private func read(_ url: URL) -> SelectDefDocument? {
         lock.lock()
         defer { lock.unlock() }
@@ -102,8 +109,14 @@ public final class SelectDefManager {
     
     /// Update select.def when a character or stage folder is renamed
     func updateSelectDefEntry(from oldName: String, to newName: String, in workingDir: URL) {
+        for file in rosterFiles(in: workingDir) {
+            updateSelectDefEntry(from: oldName, to: newName, inFile: file)
+        }
+    }
+    
+    private func updateSelectDefEntry(from oldName: String, to newName: String, inFile file: URL) {
         do {
-            try edit(mainSelectDef(in: workingDir)) { document in
+            try edit(file) { document in
                 for entry in document.entries(in: SelectDefDocument.charactersSection)
                 where entry.characterFolder.lowercased() == oldName.lowercased() {
                     var parts = entry.path.split(separator: "/").map(String.init)
@@ -134,8 +147,17 @@ public final class SelectDefManager {
     /// Read the character order from select.def
     /// Returns an array of character folder names in the order they appear
     public func readCharacterOrder(from workingDir: URL) -> [String] {
+        characterOrder(in: mainSelectDef(in: workingDir))
+    }
+    
+    /// Character order of the main roster, also while another collection is active
+    func readMainCharacterOrder(from workingDir: URL) -> [String] {
+        characterOrder(in: RosterSwitcher.mainRoster(in: workingDir))
+    }
+    
+    private func characterOrder(in file: URL) -> [String] {
         var characters: [String] = []
-        for entry in read(mainSelectDef(in: workingDir))?.entries(in: SelectDefDocument.charactersSection) ?? []
+        for entry in read(file)?.entries(in: SelectDefDocument.charactersSection) ?? []
         where !entry.isDisabled && !characters.contains(entry.characterFolder) {
             characters.append(entry.characterFolder)
         }
@@ -158,7 +180,9 @@ public final class SelectDefManager {
         // Add to main select.def
         let selectDef = mainSelectDef(in: workingDir)
         try createSelectDefIfMissing(at: selectDef)
-        try addCharacterToSelectDefFile(charEntry, selectDefPath: selectDef)
+        for file in rosterFiles(in: workingDir) {
+            try addCharacterToSelectDefFile(charEntry, selectDefPath: file)
+        }
         
         // Also add to all screenpack select.def files
         let dataDir = workingDir.appendingPathComponent("data")
@@ -203,11 +227,13 @@ public final class SelectDefManager {
         let stageEntry = "stages/\(stageName).def"
         let selectDef = mainSelectDef(in: workingDir)
         try createSelectDefIfMissing(at: selectDef)
-        try edit(selectDef) { document in
-            let isListed = document.entries(in: SelectDefDocument.stagesSection)
-                .contains { !$0.isDisabled && $0.path.lowercased() == stageEntry.lowercased() }
-            if !isListed {
-                document.insert(stageEntry, in: SelectDefDocument.stagesSection, header: "ExtraStages")
+        for file in rosterFiles(in: workingDir) {
+            try edit(file) { document in
+                let isListed = document.entries(in: SelectDefDocument.stagesSection)
+                    .contains { !$0.isDisabled && $0.path.lowercased() == stageEntry.lowercased() }
+                if !isListed {
+                    document.insert(stageEntry, in: SelectDefDocument.stagesSection, header: "ExtraStages")
+                }
             }
         }
     }
@@ -284,12 +310,11 @@ public final class SelectDefManager {
     
     /// Remove a stage entry from select.def, whether commented out or not
     func removeStageFromSelectDef(_ stage: StageInfo, in workingDir: URL) throws {
-        let selectDef = mainSelectDef(in: workingDir)
-        guard fileManager.fileExists(atPath: selectDef.path) else { return }
-        
         let paths = buildStagePaths(for: stage, in: workingDir)
-        try edit(selectDef) { document in
-            document.remove(document.entries(in: SelectDefDocument.stagesSection).filter { paths.contains($0.path.lowercased()) })
+        for file in rosterFiles(in: workingDir) where fileManager.fileExists(atPath: file.path) {
+            try edit(file) { document in
+                document.remove(document.entries(in: SelectDefDocument.stagesSection).filter { paths.contains($0.path.lowercased()) })
+            }
         }
     }
     
@@ -381,12 +406,11 @@ public final class SelectDefManager {
     
     /// Remove a character entry from select.def, whether commented out or not
     func removeCharacterFromSelectDef(_ character: CharacterInfo, in workingDir: URL) throws {
-        let selectDef = mainSelectDef(in: workingDir)
-        guard fileManager.fileExists(atPath: selectDef.path) else { return }
-        
         let folder = character.path.lastPathComponent.lowercased()
-        try edit(selectDef) { document in
-            document.remove(document.entries(in: SelectDefDocument.charactersSection).filter { $0.characterFolder.lowercased() == folder })
+        for file in rosterFiles(in: workingDir) where fileManager.fileExists(atPath: file.path) {
+            try edit(file) { document in
+                document.remove(document.entries(in: SelectDefDocument.charactersSection).filter { $0.characterFolder.lowercased() == folder })
+            }
         }
     }
 }

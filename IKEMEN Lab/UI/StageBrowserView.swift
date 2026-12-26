@@ -372,11 +372,8 @@ extension StageBrowserView {
               let workingDir = IkemenBridge.shared.workingDirectory else { return }
         
         do {
-            // Get the stage entry name from the defFile
-            let stageName = stage.defFile.deletingPathExtension().lastPathComponent
-            
             // Add to select.def
-            try ContentManager.shared.addStageToSelectDef(stageName, in: workingDir)
+            try ContentManager.shared.addStageToSelectDef(stage.collectionEntry, in: workingDir)
             
             // Reload stages to update status
             IkemenBridge.shared.loadContent()

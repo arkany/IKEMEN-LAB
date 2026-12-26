@@ -133,6 +133,13 @@ class CollectionStore: ObservableObject {
         NotificationCenter.default.post(name: .collectionActivated, object: collection)
     }
     
+    /// Record that the main roster is back in place, after restoring a backup
+    func markMainRosterActive() {
+        if let defaultCollection = collections.first(where: { $0.isDefault }) {
+            markActive(defaultCollection)
+        }
+    }
+    
     /// Record a collection as active without touching select.def
     private func markActive(_ collection: Collection) {
         // Update all collections: mark this one as active, others as inactive
