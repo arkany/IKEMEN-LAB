@@ -204,7 +204,6 @@ class IkemenBridge: ObservableObject {
     // MARK: - Engine Discovery
     
     private func findEngine() {
-        let fileManager = FileManager.default
         
         // Use the folder the user chose, if it's still there
         if AppSettings.shared.hasValidIkemenGOInstallation, let savedPath = AppSettings.shared.ikemenGOPath {
